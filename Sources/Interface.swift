@@ -72,6 +72,11 @@ struct SectionCaption: View {
 struct RootView: View {
     @Bindable var model: AppModel
     @ViewState private var page: ToolPage = .mouse
+    init(model: AppModel, initialPage: ToolPage = .mouse) {
+        self.model = model
+        _page = ViewState(wrappedValue: initialPage)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             sidebar

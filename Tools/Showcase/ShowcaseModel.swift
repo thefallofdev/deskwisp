@@ -1,0 +1,49 @@
+import Cocoa
+import Observation
+
+// This fixture replaces AppModel only in the standalone showcase build. It never
+// reads preferences, starts input handling, scans windows, or requests access.
+@MainActor @Observable final class AppModel {
+    var preferences = Preferences()
+    var layouts = [LayoutPreset()]
+    var selectedLayout = 0
+    var active = true
+    var trusted = true
+    var conflicts: [String] = []
+    var message = "Your tools are active"
+    var lastAction = "Your shortcuts are ready."
+    var layoutMessage = "Review your arrangement, then align the windows on your chosen display."
+    var canUndoLayout = false
+    var applications: [AppChoice] = []
+    var targetDisplay = "demo-external"
+    var displays = [
+        DisplayChoice(id: "demo-built-in", number: 1, name: "Built-in Retina Display",
+                      frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                      visibleFrame: CGRect(x: 0, y: 25, width: 1512, height: 957)),
+        DisplayChoice(id: "demo-external", number: 2, name: "External Display",
+                      frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
+                      visibleFrame: CGRect(x: 1512, y: 25, width: 2560, height: 1415))
+    ]
+    var targetName: String { "Display 2 · External Display" }
+    let input = ShowcaseInput()
+
+    // Actions are inert: the exporter renders the shipping views, not a running
+    // controller. These signatures also catch drift in the view's dependencies.
+    func toggleActive() {}
+    func openPrivacy() {}
+    func identifyDisplays() {}
+    func detectLayout() {}
+    func newLayout() {}
+    func resizeSlots(_ count: Int) {}
+    func chooseApp(slot: Int) {}
+    func clearSlot(_ slot: Int) {}
+    func assign(url: URL, slot: Int) {}
+    func selectLayout() {}
+    func openLayoutApps() {}
+    func applyLayout() {}
+    func undoLayout() {}
+}
+
+struct ShowcaseInput {
+    func perform(_ action: MouseAction) -> Bool { false }
+}

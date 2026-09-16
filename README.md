@@ -2,7 +2,14 @@
 
 A native macOS toolkit for mouse controls, instant Spaces, and reusable window layouts. Development preview 0.3, built for Apple Silicon and macOS 27.
 
-Repository: [thefallofdev/DeskWisp](https://github.com/thefallofdev/DeskWisp) (private).
+Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Design/Screenshots/deskwisp-01-window-layouts-dark@2x.png">
+  <img alt="DeskWisp window layouts: Terminal and Calendar stacked on the left, Notes on the right, with an explicit target display." src="Design/Screenshots/deskwisp-01-window-layouts-light@2x.png" width="960">
+</picture>
+
+[Screenshot gallery](Design/Screenshots/README.md) · Eight native UI exports in light and dark mode, rendered at 2× with demo settings.
 
 ## Start
 
