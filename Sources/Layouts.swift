@@ -1,0 +1,265 @@
+import Cocoa
+import ApplicationServices
+
+@_silgen_name("_AXUIElementGetWindow")
+func windowIDForAX(_ element: AXUIElement, _ identifier: UnsafeMutablePointer<CGWindowID>) -> AXError
+
+enum LayoutStyle: String, Codable, CaseIterable, Identifiable {
+    case columns, rows, focus, focusRight, focusTop, focusBottom, grid
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .columns: "Columns"
+        case .rows: "Rows"
+        case .focus: "Focus left"
+        case .focusRight: "Focus right"
+        case .focusTop: "Focus top"
+        case .focusBottom: "Focus bottom"
+        case .grid: "Grid"
+        }
+    }
+    var usesSplit: Bool { [.focus, .focusRight, .focusTop, .focusBottom].contains(self) }
+    func frames(in frame: CGRect, count: Int, gap: CGFloat, split: Double = 0.5) -> [CGRect] {
+        guard count > 0 else { return [] }
+        let gap = min(max(0, gap), min(frame.width, frame.height) / CGFloat(count + 1) / 2)
+        let inset = frame.insetBy(dx: gap, dy: gap)
+        guard count > 1 else { return [inset] }
+        if self == .columns { return TileGeometry.columns(in: frame, count: count, gap: gap) }
+        func rows(_ area: CGRect, _ n: Int) -> [CGRect] {
+            let height = (area.height - gap * CGFloat(n - 1)) / CGFloat(n)
+            return (0..<n).map { CGRect(x: area.minX, y: area.maxY - CGFloat($0 + 1) * height - CGFloat($0) * gap, width: area.width, height: height) }
+        }
+        func columns(_ area: CGRect, _ n: Int) -> [CGRect] {
+            let width = (area.width - gap * CGFloat(n - 1)) / CGFloat(n)
+            return (0..<n).map { CGRect(x: area.minX + CGFloat($0) * (width + gap), y: area.minY, width: width, height: area.height) }
+        }
+        if self == .rows { return rows(inset, count) }
+        if self == .grid {
+            let rowCount = Int(ceil(Double(count) / 2))
+            let bands = rows(inset, rowCount)
+            return bands.enumerated().flatMap { i, band in columns(band, min(2, count - i * 2)) }
+        }
+        let ratio = min(0.75, max(0.25, split))
+        if self == .focus || self == .focusRight {
+            let focusWidth = (inset.width - gap) * ratio
+            let stackWidth = inset.width - gap - focusWidth
+            if self == .focus {
+                return [CGRect(x: inset.minX, y: inset.minY, width: focusWidth, height: inset.height)] + rows(CGRect(x: inset.minX + focusWidth + gap, y: inset.minY, width: stackWidth, height: inset.height), count - 1)
+            }
+            return rows(CGRect(x: inset.minX, y: inset.minY, width: stackWidth, height: inset.height), count - 1) + [CGRect(x: inset.maxX - focusWidth, y: inset.minY, width: focusWidth, height: inset.height)]
+        }
+        let focusHeight = (inset.height - gap) * ratio
+        let stackHeight = inset.height - gap - focusHeight
+        if self == .focusTop {
+            return [CGRect(x: inset.minX, y: inset.maxY - focusHeight, width: inset.width, height: focusHeight)] + columns(CGRect(x: inset.minX, y: inset.minY, width: inset.width, height: stackHeight), count - 1)
+        }
+        return columns(CGRect(x: inset.minX, y: inset.maxY - stackHeight, width: inset.width, height: stackHeight), count - 1) + [CGRect(x: inset.minX, y: inset.minY, width: inset.width, height: focusHeight)]
+    }
+}
+
+struct LayoutPreset: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name = "Daily desk"
+    var style = LayoutStyle.focusRight
+    var gap = 12.0
+    // Optional fields retain compatibility with saved layouts from 0.2.
+    var focusShare: Double? = 0.55
+    var displayID: String?
+    var split: Double { focusShare ?? 0.5 }
+    var apps: [String?] = ["/System/Applications/Utilities/Terminal.app", "/System/Applications/Calendar.app", "/System/Applications/Notes.app"]
+}
+
+struct LayoutMatch {
+    let style: LayoutStyle
+    let split: Double
+    let order: [Int]
+    let error: Double
+}
+
+enum LayoutDetection {
+    // Compare geometry only. No window titles, document contents, or screenshots are read.
+    static func match(_ windows: [CGRect], in screen: CGRect) -> LayoutMatch? {
+        guard (2...6).contains(windows.count), screen.width > 0, screen.height > 0 else { return nil }
+        func permutations(_ values: [Int]) -> [[Int]] {
+            if values.isEmpty { return [[]] }
+            return values.flatMap { value in permutations(values.filter { $0 != value }).map { [value] + $0 } }
+        }
+        let orders = permutations(Array(windows.indices))
+        var best: LayoutMatch?
+        for style in LayoutStyle.allCases {
+            let shares = style.usesSplit ? stride(from: 0.3, through: 0.7, by: 0.025).map { $0 } : [0.5]
+            for split in shares {
+                let targets = style.frames(in: screen, count: windows.count, gap: 12, split: split)
+                let costs = targets.map { target in windows.map { rect in
+                    pow((rect.midX - target.midX) / screen.width, 2) + pow((rect.midY - target.midY) / screen.height, 2) +
+                    0.5 * pow((rect.width - target.width) / screen.width, 2) + 0.5 * pow((rect.height - target.height) / screen.height, 2)
+                } }
+                for order in orders {
+                    let error = order.indices.reduce(0.0) { $0 + costs[$1][order[$1]] } / Double(windows.count)
+                    if error < (best?.error ?? .infinity) { best = LayoutMatch(style: style, split: split, order: order, error: error) }
+                }
+            }
+        }
+        return best
+    }
+    static func belongs(_ rect: CGRect, to screen: CGRect, allScreens: [CGRect]) -> Bool {
+        let area: (CGRect) -> Double = { let intersection = rect.intersection($0); return intersection.isNull ? 0 : intersection.width * intersection.height }
+        let selected = area(screen)
+        return selected > 0 && selected >= (allScreens.map(area).max() ?? 0)
+    }
+    static func visibleFraction(_ rect: CGRect, behind occluders: [CGRect]) -> Double {
+        guard rect.width > 0, rect.height > 0 else { return 0 }
+        var pieces = [rect]
+        for cover in occluders {
+            pieces = pieces.flatMap { piece -> [CGRect] in
+                let cut = piece.intersection(cover)
+                if cut.isNull || cut.isEmpty { return [piece] }
+                return [CGRect(x: piece.minX, y: piece.minY, width: piece.width, height: cut.minY - piece.minY),
+                        CGRect(x: piece.minX, y: cut.maxY, width: piece.width, height: piece.maxY - cut.maxY),
+                        CGRect(x: piece.minX, y: cut.minY, width: cut.minX - piece.minX, height: cut.height),
+                        CGRect(x: cut.maxX, y: cut.minY, width: piece.maxX - cut.maxX, height: cut.height)].filter { $0.width > 0 && $0.height > 0 }
+            }
+        }
+        return pieces.reduce(0) { $0 + $1.width * $1.height } / (rect.width * rect.height)
+    }
+}
+
+struct AppChoice: Identifiable {
+    let url: URL
+    var id: String { url.path }
+    var name: String { url.deletingPathExtension().lastPathComponent }
+    var icon: NSImage { NSWorkspace.shared.icon(forFile: url.path) }
+}
+
+struct DisplayChoice: Identifiable, Equatable {
+    let id: String
+    let number: Int
+    let name: String
+    let frame: CGRect
+    let visibleFrame: CGRect
+    var label: String { "\(number) · \(name) · \(Int(frame.width)) × \(Int(frame.height))" }
+    @MainActor static func current() -> [Self] {
+        NSScreen.screens.enumerated().map { i, screen in
+            let display = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+            let uuid = CGDisplayCreateUUIDFromDisplayID(display).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String } ?? String(display)
+            return Self(id: uuid, number: i + 1, name: screen.localizedName, frame: screen.frame, visibleFrame: screen.visibleFrame)
+        }
+    }
+}
+
+@MainActor final class WindowArranger {
+    struct Window {
+        let element: AXUIElement
+        let id: CGWindowID
+        let pid: pid_t
+        let path: String
+        let frame: CGRect // AppKit coordinates
+    }
+    struct Original { let window: AXUIElement; let frame: CGRect }
+    private var originals: [Original] = []
+    var canUndo: Bool { !originals.isEmpty }
+    private var primaryTop: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
+    private func flip(_ rect: CGRect) -> CGRect { CGRect(x: rect.minX, y: primaryTop - rect.maxY, width: rect.width, height: rect.height) }
+    private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
+    }
+    private func frame(of window: AXUIElement) -> CGRect? {
+        guard let position = attribute(window, kAXPositionAttribute), let size = attribute(window, kAXSizeAttribute),
+              CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var point = CGPoint.zero; var dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return nil }
+        return CGRect(origin: point, size: dimensions)
+    }
+    private func set(_ window: AXUIElement, frame: CGRect) -> Bool {
+        var point = frame.origin; var size = frame.size
+        guard let position = AXValueCreate(.cgPoint, &point), let dimensions = AXValueCreate(.cgSize, &size) else { return false }
+        _ = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, dimensions)
+        let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
+        let sized = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, dimensions)
+        return moved == .success && sized == .success
+    }
+    func scan(screen: NSScreen, exposedOnly: Bool) -> [Window] {
+        guard AXIsProcessTrusted() else { return [] }
+        let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let normal = info.filter { ($0[kCGWindowLayer as String] as? Int) == 0 && ($0[kCGWindowOwnerPID as String] as? Int32) != ownPID }
+        var ids: Set<CGWindowID> = []
+        var pids: Set<pid_t> = []
+        var occluders: [CGRect] = []
+        for item in normal {
+            guard let number = item[kCGWindowNumber as String] as? NSNumber,
+                  let bounds = item[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.width > 100, rect.height > 80 else { continue }
+            if !exposedOnly || LayoutDetection.visibleFraction(rect, behind: occluders) >= 0.22 {
+                ids.insert(number.uint32Value)
+                if let pid = item[kCGWindowOwnerPID as String] as? NSNumber { pids.insert(pid.int32Value) }
+            }
+            occluders.append(rect)
+        }
+        var result: [Window] = []
+        for app in NSWorkspace.shared.runningApplications where pids.contains(app.processIdentifier) && app.activationPolicy == .regular && app.processIdentifier != ownPID && !app.isHidden {
+            guard let path = app.bundleURL?.path else { continue }
+            let application = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(application, 0.2)
+            let windows = attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
+            for window in windows {
+                var id: CGWindowID = 0
+                guard windowIDForAX(window, &id) == .success, ids.contains(id),
+                      (attribute(window, "AXFullScreen") as? Bool) != true,
+                      (attribute(window, kAXMinimizedAttribute) as? Bool) != true,
+                      (attribute(window, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
+                      let axFrame = frame(of: window) else { continue }
+                let cocoaFrame = flip(axFrame)
+                guard LayoutDetection.belongs(cocoaFrame, to: screen.frame, allScreens: NSScreen.screens.map(\.frame)) else { continue }
+                var resizable = DarwinBoolean(false), movable = DarwinBoolean(false)
+                guard AXUIElementIsAttributeSettable(window, kAXSizeAttribute as CFString, &resizable) == .success,
+                      AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &movable) == .success,
+                      resizable.boolValue, movable.boolValue else { continue }
+                result.append(Window(element: window, id: id, pid: app.processIdentifier, path: path, frame: cocoaFrame))
+            }
+        }
+        return result
+    }
+    func apply(_ preset: LayoutPreset, screen: NSScreen, captured: [Window]? = nil) -> String {
+        guard AXIsProcessTrusted() else { return "Enable Device Control access before arranging windows." }
+        guard preset.apps.allSatisfy({ $0 != nil }) else { return "Add an app to every slot first." }
+        let available = scan(screen: screen, exposedOnly: false)
+        var selected: [Window] = []
+        for (slot, path) in preset.apps.enumerated() {
+            let candidates = available.filter { candidate in candidate.path == path && !selected.contains(where: { $0.id == candidate.id }) }
+            if let captured, captured.indices.contains(slot) {
+                let expected = captured[slot]
+                guard let exact = candidates.first(where: { $0.id == expected.id && $0.pid == expected.pid }) else {
+                    return "A detected window closed or moved to another display or Space. Use current windows again."
+                }
+                selected.append(exact)
+            } else {
+                let name = path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "App"
+                guard candidates.count == 1 else {
+                    return candidates.isEmpty ? "Open \(name) on the selected display and Space, then try again." : "\(name) has several windows here. Use current windows to select them by position."
+                }
+                selected.append(candidates[0])
+            }
+        }
+        let destinations = preset.style.frames(in: screen.visibleFrame, count: selected.count, gap: preset.gap, split: preset.split)
+        let old = selected.map { Original(window: $0.element, frame: flip($0.frame)) }
+        originals = old
+        var constrained = false
+        for (window, cocoaFrame) in zip(selected, destinations) {
+            let target = flip(cocoaFrame)
+            guard set(window.element, frame: target) else {
+                for previous in old { _ = set(previous.window, frame: previous.frame) }
+                return "An app refused the layout. Previous positions were restored where possible."
+            }
+            if let actual = frame(of: window.element), abs(actual.width - target.width) > 6 || abs(actual.height - target.height) > 6 || abs(actual.minX - target.minX) > 6 || abs(actual.minY - target.minY) > 6 { constrained = true }
+        }
+        return constrained ? "Layout applied to \(screen.localizedName). An app’s minimum window size prevents exact spacing. Undo is available." : "\(selected.count) windows aligned on \(screen.localizedName)."
+    }
+    func undo() -> String {
+        guard !originals.isEmpty else { return "No layout to undo yet." }
+        let snapshot = originals; originals.removeAll()
+        let restored = snapshot.map { set($0.window, frame: $0.frame) }.allSatisfy { $0 }
+        return restored ? "Previous window positions restored." : "Some windows could not be restored; they may have closed."
+    }
+}

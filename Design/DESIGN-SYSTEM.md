@@ -1,0 +1,56 @@
+# A quiet toolkit for daily work
+
+The design applies principles from Emil Kowalski's public skill collection to a native AppKit/SwiftUI application. It is an original interface, not a copy of Linear, Vercel, Sonner, or a paid course.
+
+## Foundations
+
+| Element | Decision |
+| --- | --- |
+| Font | System font; 29 pt semibold page titles, 13 pt settings, 12 pt controls, 11 pt supporting information |
+| Navigation | 208 pt sidebar, stable positions, immediate page changes |
+| Surfaces | System adaptive window/control colours; 9% foreground borders; 13 pt card radius |
+| Accent | Muted teal, RGB 0.18 / 0.53 / 0.51; used for selection and meaningful action |
+| Spacing | 32 pt page margin; 18 pt setting padding; 17–22 pt group spacing |
+| Iconography | SF Symbols and the installed applications' own icons |
+| Motion | No page, shortcut, or Space animation added by this UI; press feedback is immediate and subtle |
+| Accessibility | Native controls, keyboard navigation, clear labels, reduced-motion-aware press feedback, system appearance |
+
+## Component patterns
+
+- A page names its job, then gives one short explanation. No dashboard metrics or decorative activity charts.
+- Setting rows group label, explanation, and control. Secondary detail stays beside the setting it explains.
+- Mouse triggers are readable; actions are editable menus. Defaults reflect the user's real mappings.
+- A layout is a saved value: name, arrangement, slot assignments, and spacing. Drag apps into slots or click a slot for a native file picker.
+- Slot contents adapt to compact rows; the preview responds directly to spacing and arrangement changes.
+- The sidebar gives access to real modules only. General settings explain the actual permissions and current input conflicts.
+- The status line describes current state without storing what the user types or which document they read.
+- Routine changes save locally immediately. Arranging windows is an explicit action with Undo.
+
+## Applied review
+
+| Before | After | Why |
+| --- | --- | --- |
+| Single prototype settings stack | Dedicated mouse, scrolling, Spaces, layouts, and general pages | Each feature has a predictable home as the toolkit grows |
+| Debugging switches mixed into normal setup | Compatibility code stays in the engine; daily controls lead | The user should not need implementation knowledge |
+| Dense vertical content in short layout slots | Compact horizontal app labels | Four-slot and stacked layouts remain legible |
+| Static layout preview spacing | Preview updates with the spacing slider | Feedback remains connected to the setting |
+| Potential double handling by two utilities | Start check for Mac Mouse Fix and the old SpaceSnap | Prevents duplicated actions during migration |
+
+## Sources
+
+- [Official skills](https://github.com/emilkowalski/skills)
+- [Emil's site](https://emilkowal.ski/)
+- Imported public repository tree: `85e8e2363b713506e1d5b6e07a0eb2da66be1bc3`, retrieved September 16, 2026.
+- All 13 skill directories, their supplementary files, the performance cheatsheet, and MIT licence are included. This does not claim to include unpublished work or paid course material.
+
+## DeskWisp 0.3 refinement
+
+| Before | After | Why |
+| --- | --- | --- |
+| Decorative Previous / Ready to work / Next cards | Straightforward controls and a display-under-pointer explanation | The cards looked like live Space information but were illustrative. |
+| Three arrangements, manual app hunting | Seven visual choices, 2–6 slots, current-window detection | Start from the user's existing desk, including two windows left and one right. |
+| Display name in a small footer picker | Number, name, workspace dimensions, spatial map, Identify displays | Make the target unambiguous even with identical monitors. |
+| Apply and Undo scroll away | Persistent action bar | Keep the main actions available as the editor grows. |
+| Simple ease-out on each wheel event | Velocity-continuous glide, cadence-based travel, display-linked delivery | Blend wheel turns and reduce effort across long documents. |
+
+Chosen identity: concept B, teal window and wisp. Original GPT Image assets and generation prompts are in Brand/. The menu-bar wind symbol uses SF Symbols for legibility at small sizes.

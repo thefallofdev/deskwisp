@@ -1,0 +1,173 @@
+import Cocoa
+import Observation
+
+@MainActor @Observable final class AppModel {
+    var preferences = Preferences.load() {
+        didSet {
+            if let data = try? JSONEncoder().encode(preferences.validated) { UserDefaults.standard.set(data, forKey: Preferences.key) }
+            input.update(preferences.validated)
+        }
+    }
+    var layouts: [LayoutPreset] = [LayoutPreset()] {
+        didSet { if let data = try? JSONEncoder().encode(layouts) { UserDefaults.standard.set(data, forKey: "Layouts.v1") } }
+    }
+    var selectedLayout = 0
+    var active = false
+    var trusted = false
+    var conflicts: [String] = []
+    var message = "Ready when you are"
+    var lastAction = "Your shortcuts are ready."
+    var layoutMessage = "Choose a display, then use its current windows or assign apps yourself."
+    var canUndoLayout = false
+    var applications: [AppChoice] = []
+    var displays: [DisplayChoice] = []
+    var targetDisplay = "" {
+        didSet {
+            if layouts.indices.contains(selectedLayout), !targetDisplay.isEmpty { layouts[selectedLayout].displayID = targetDisplay }
+        }
+    }
+    var targetName: String { displays.first(where: { $0.id == targetDisplay }).map { "Display \($0.number) · \($0.name)" } ?? "Display disconnected — choose another" }
+    private var captured: [UUID: [WindowArranger.Window]] = [:]
+    private var displayLabels: [NSPanel] = []
+    let input = InputController()
+    let arranger = WindowArranger()
+    private var poller: Timer?
+    var onStatusChange: (() -> Void)?
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: "Layouts.v1") ?? UserDefaults(suiteName: "local.andrew.spacesnap.next")?.data(forKey: "Layouts.v1"),
+           let saved = try? JSONDecoder().decode([LayoutPreset].self, from: data), !saved.isEmpty,
+           saved.allSatisfy({ (2...6).contains($0.apps.count) && $0.gap.isFinite && (0...32).contains($0.gap) && $0.split.isFinite && (0.25...0.75).contains($0.split) }) { layouts = saved }
+        displays = DisplayChoice.current()
+        targetDisplay = layouts[0].displayID ?? displays.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.id ?? displays.first?.id ?? ""
+        input.update(preferences)
+        input.onAction = { [weak self] in self?.lastAction = $0 }
+        input.spaces.onUpdate = { [weak self] in self?.lastAction = $0 }
+        input.onFailure = { [weak self] reason in self?.active = false; self?.message = reason; self?.onStatusChange?() }
+        refresh()
+        poller = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
+        loadApplications()
+    }
+
+    func refresh() {
+        trusted = AXIsProcessTrusted()
+        let connected = DisplayChoice.current()
+        if displays != connected { displays = connected }
+        var found: [String] = []
+        let running = NSWorkspace.shared.runningApplications
+        if running.contains(where: { $0.bundleIdentifier == "com.nuebling.mac-mouse-fix.helper" || $0.localizedName == "Mac Mouse Fix Helper" }) { found.append("Mac Mouse Fix") }
+        if running.contains(where: { $0.bundleIdentifier == "local.andrew.spacesnap" }) { found.append("original SpaceSnap") }
+        if running.contains(where: { $0.bundleIdentifier == "local.andrew.spacesnap.next" }) { found.append("SpaceSnap Next") }
+        conflicts = found
+        if active && (!trusted || !found.isEmpty) { pause(); message = !trusted ? "Device Control access is needed." : "Paused while \(found.joined(separator: " and ")) is running." }
+        onStatusChange?()
+    }
+    func toggleActive() {
+        if active { pause(); return }
+        refresh()
+        guard trusted else { message = "Enable Device Control access in System Settings."; return }
+        guard conflicts.isEmpty else { message = "Turn off \(conflicts.joined(separator: " and ")) before starting."; return }
+        guard input.start() else { message = "macOS could not connect input controls. Check access, then reopen the app."; return }
+        active = true; message = "Your tools are active"; onStatusChange?()
+    }
+    func pause() { input.stop(); active = false; message = "Paused — normal mouse input is restored"; onStatusChange?() }
+    func openPrivacy() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")!)
+    }
+    func loadApplications() {
+        var urls: [URL] = []
+        for path in ["/Applications", "/System/Applications", "/System/Applications/Utilities"] {
+            if let contents = try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil) {
+                urls += contents.filter { $0.pathExtension == "app" }
+            }
+        }
+        applications = Array(Set(urls)).map { AppChoice(url: $0) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+    func chooseApp(slot: Int) {
+        let panel = NSOpenPanel(); panel.canChooseFiles = true; panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false; panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.title = "Choose an application"; panel.prompt = "Assign app"; panel.allowedContentTypes = [.applicationBundle]
+        panel.begin { [weak self] response in
+            MainActor.assumeIsolated { if response == .OK, let url = panel.url { self?.assign(url: url, slot: slot) } }
+        }
+    }
+    func assign(url: URL, slot: Int) {
+        guard layouts.indices.contains(selectedLayout), layouts[selectedLayout].apps.indices.contains(slot),
+              url.isFileURL, url.pathExtension.lowercased() == "app", Bundle(url: url)?.bundleIdentifier != nil else { layoutMessage = "Drop an application (.app) into this slot."; return }
+        captured.removeValue(forKey: layouts[selectedLayout].id)
+        layouts[selectedLayout].apps[slot] = url.path
+        layoutMessage = "\(url.deletingPathExtension().lastPathComponent) assigned to slot \(slot + 1)."
+    }
+    func newLayout() {
+        var preset = LayoutPreset(); preset.name = "New layout"; preset.apps = [nil, nil, nil]
+        layouts.append(preset); selectedLayout = layouts.count - 1
+    }
+    private func screenForSelection() -> NSScreen? {
+        guard let index = displays.firstIndex(where: { $0.id == targetDisplay }), NSScreen.screens.indices.contains(index) else { return nil }
+        return NSScreen.screens[index]
+    }
+    func selectLayout() {
+        if let saved = layouts[selectedLayout].displayID { targetDisplay = saved }
+        else { layouts[selectedLayout].displayID = targetDisplay }
+    }
+    func clearSlot(_ slot: Int) {
+        captured.removeValue(forKey: layouts[selectedLayout].id)
+        layouts[selectedLayout].apps[slot] = nil
+    }
+    func resizeSlots(_ count: Int) {
+        captured.removeValue(forKey: layouts[selectedLayout].id)
+        while layouts[selectedLayout].apps.count < count { layouts[selectedLayout].apps.append(nil) }
+        while layouts[selectedLayout].apps.count > count { layouts[selectedLayout].apps.removeLast() }
+    }
+    func detectLayout() {
+        guard trusted else { layoutMessage = "Enable Device Control access to detect windows."; return }
+        guard let screen = screenForSelection() else { layoutMessage = "That display is disconnected. Choose a connected display."; return }
+        let windows = arranger.scan(screen: screen, exposedOnly: true)
+        guard let match = LayoutDetection.match(windows.map(\.frame), in: screen.visibleFrame) else {
+            layoutMessage = "Found \(windows.count) visible, resizable windows on \(targetName). Show 2–6 windows, then try again."
+            return
+        }
+        var preset = LayoutPreset()
+        preset.name = "Current desk"
+        preset.style = match.style; preset.focusShare = match.split; preset.displayID = targetDisplay
+        let ordered = match.order.map { windows[$0] }
+        preset.apps = ordered.map { $0.path }
+        layouts.append(preset); selectedLayout = layouts.count - 1; captured[preset.id] = ordered
+        let confidence = match.error < 0.025 ? "Detected" : "Suggested"
+        layoutMessage = "\(confidence) \(match.style.title.lowercased()) with \(windows.count) windows on \(targetName). Check the preview, then Align windows. Nothing has moved yet."
+    }
+    func identifyDisplays() {
+        for panel in displayLabels { panel.orderOut(nil) }
+        displayLabels.removeAll()
+        for (index, screen) in NSScreen.screens.enumerated() {
+            let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 360, height: 170), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
+            panel.level = .floating; panel.ignoresMouseEvents = true
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            let material = NSVisualEffectView(frame: panel.contentView!.bounds)
+            material.material = .hudWindow; material.state = .active; material.wantsLayer = true; material.layer?.cornerRadius = 24
+            let text = NSTextField(labelWithString: "\(index + 1)\n\(screen.localizedName)")
+            text.alignment = .center; text.font = .systemFont(ofSize: 30, weight: .semibold)
+            text.frame = CGRect(x: 16, y: 34, width: 328, height: 104)
+            material.addSubview(text); panel.contentView = material
+            panel.setFrameOrigin(CGPoint(x: screen.visibleFrame.midX - 180, y: screen.visibleFrame.midY - 85))
+            panel.orderFrontRegardless(); displayLabels.append(panel)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            for panel in self?.displayLabels ?? [] { panel.orderOut(nil) }
+            self?.displayLabels.removeAll()
+        }
+    }
+    func applyLayout() {
+        guard let screen = screenForSelection() else { layoutMessage = "That display is disconnected. Choose a connected display."; return }
+        let preset = layouts[selectedLayout]
+        layoutMessage = arranger.apply(preset, screen: screen, captured: captured[preset.id]); canUndoLayout = arranger.canUndo
+    }
+    func undoLayout() { layoutMessage = arranger.undo(); canUndoLayout = arranger.canUndo }
+    func openLayoutApps() {
+        for path in layouts[selectedLayout].apps.compactMap({ $0 }) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+        layoutMessage = "Bring these windows onto your chosen Space, then apply the layout."
+    }
+}

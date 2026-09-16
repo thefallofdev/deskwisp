@@ -1,0 +1,29 @@
+# macOS and editors
+.DS_Store
+._*
+*.swp
+*.xcuserstate
+xcuserdata/
+
+# Reproducible application and test outputs
+*.app/
+.build/
+.swiftpm/
+DerivedData/
+build/
+work/
+*.dSYM/
+*.zip
+*.dmg
+*.pkg
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.key
+*.mobileprovision
+hosts.yml
+config.local.*

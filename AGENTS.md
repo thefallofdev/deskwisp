@@ -1,0 +1,57 @@
+# DeskWisp
+
+This is a native macOS productivity toolkit. The chosen product name is DeskWisp.
+
+## GitHub workflow and standing authorization
+
+The project owner explicitly authorized routine GitHub work on 16 September 2026: changes that need pull requests, merges, and related repository actions should be completed without prompting again.
+
+- Carry requested work through implementation, appropriate verification, commit, push, pull request, and merge. Do not stop at a draft or ask for routine permission to create a branch, push commits, open/update a PR, resolve conflicts, fix CI, or merge a ready PR.
+- Use a focused branch and PR for substantive changes after the initial repository import. Keep the title and description about the final change, with relevant validation. Documentation-only changes can stay lightweight.
+- Before merging, review the final diff, run checks appropriate to the change, and wait for required GitHub checks. Fix failures within the requested scope. Respect branch rules and required reviews; do not bypass protections or force-push the default branch to manufacture a successful merge.
+- Prefer squash merges, delete the merged task branch when safe, and synchronize the local default branch. Preserve unrelated user changes and work on other branches.
+- Ask only for a real blocker such as an authentication action the user must perform, an unresolved product decision, or a destructive action outside the requested scope. Routine PR and merge steps already have authorization.
+- Report the completed result with the PR or commit link and any material remaining limitation. Do not claim a merge or passing check until verified.
+- Keep the repository private unless the user requests a visibility change. Do not commit credentials, signing keys, local authentication state, personal documents, screen recordings, app bundles, or build caches.
+- GitHub CLI authentication uses the official device-code flow. Keep its credentials in the normal secure credential store, never in repository files or remote URLs.
+- If `gh` is not on PATH, check `git config --local --get deskwisp.githubCli` for this checkout's configured CLI path. Keep machine-specific paths in local Git configuration, not versioned files.
+
+## Verified baseline
+
+- DeskWisp 0.3 is user-verified on macOS 27 with a Logitech G Pro Superlight: Smooth scrolling feels good and Command + Mouse 4/5 still switches Spaces instantly.
+- The selected identity is the teal window-and-wisp concept in `Brand/`; retain the recommended Smooth defaults unless a requested change calls for retuning.
+- Layout detection, exact alignment, and Undo were live-tested with Terminal above Calendar on the left and Notes on the right. The chosen display is explicit and saved per layout.
+- Keep this validation history accurate. Automated geometry tests do not replace physical scrolling, input responsiveness, or live window checks when those behaviours change.
+
+## Product rules
+
+- Preserve instant Space switching and immediate input. No animation, debounce, or cosmetic delay on frequently repeated shortcuts.
+- Start with the user's mouse mappings, wheel scrolling, Spaces, and reusable window layouts. Add other modules only in response to an actual user need.
+- Mouse controls are our own implementation. Do not copy Mac Mouse Fix code, assets, branding, or licensed dependencies. It is a behaviour reference.
+- Keep the known-working app in the sibling `SpaceSnap` and `SpaceSnap-Next` directories intact unless the user asks to replace it.
+- Test compiled changes before requesting macOS permission. Ad hoc rebuilding can invalidate the saved grant, so consolidate builds.
+- Avoid rebuilding the running app for documentation or repository-only changes. Validate candidate code separately before replacing the user's active bundle.
+- Fail open for ordinary input. Never capture primary buttons. Tag generated events. Cancel scroll tails on direct input and context changes.
+- Keep settings and action handling local. No analytics, cloud services, key logs, clipboard collection, or automatic startup without a requested feature.
+- Window layouts must preflight every slot, respect each app's minimum size, and provide Undo. Do not silently move an unrelated window from another Space.
+
+## Design skills
+
+All 13 public skills from https://github.com/emilkowalski/skills are in `.agents/skills`, together with their reference files. Read the relevant skill before applying it:
+
+- `emil-design-eng` for UI hierarchy, restraint, components, and motion decisions.
+- `apple-design` for feedback, platform conventions, accessibility, and materials.
+- `write-swift` for native code and maintainability. Verify beta SDK and compiler capabilities rather than assuming the skill's stated version.
+- Motion and review skills when changing animations; follow their declared triggers.
+- Web, Expo, mobile, library selection, and prototype skills only when the task calls for that platform/workflow. Do not add web libraries to this native app just because they appear in a skill.
+
+The native interpretation is documented in `Design/DESIGN-SYSTEM.md`. Imported skills become discoverable on a subsequent agent turn when this directory is used as the project; they can also be read explicitly.
+
+## Build and verify
+
+- `./build.sh` compiles and ad hoc signs `DeskWisp.app`; its self-test creates gesture data but posts no input.
+- `./test.sh` runs Swift Testing for exact modifier matching, scroll conservation/cancellation, layout geometry and saved settings. It supplies missing testing paths for macOS 27 beta Command Line Tools.
+- Test outputs belong in the ignored project-local `.build/` directory. GitHub Actions runs core tests and type-checks the complete native app; live macOS 27 checks remain separate.
+- Inspect the actual native UI in both ordinary and compact layout states after UI changes.
+- Live mouse, scroll and window tests need the GUI app's Device Control permission. A shell-launched permission check is not a reliable indication of the GUI app's grant.
+- Public distribution requires a stable Apple signing identity, notarization, updater decisions, and more device/OS testing. Private Space APIs make App Store distribution unsuitable without a separate supported feature set.

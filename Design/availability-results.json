@@ -1,0 +1,150 @@
+{
+  "checked_at": "2026-09-16T19:32:58.871942+00:00",
+  "scope": "Exact-name web searches, US Mac App Store search API, public .app and .com RDAP; no trademark clearance",
+  "domains": [
+    {
+      "domain": "deskweft.app",
+      "status": "404",
+      "url": "https://pubapi.registry.google/rdap/domain/deskweft.app"
+    },
+    {
+      "domain": "deskweft.com",
+      "status": "404",
+      "url": "https://rdap.verisign.com/com/v1/domain/deskweft.com"
+    },
+    {
+      "domain": "deskspur.app",
+      "status": "404",
+      "url": "https://pubapi.registry.google/rdap/domain/deskspur.app"
+    },
+    {
+      "domain": "deskspur.com",
+      "status": "200",
+      "url": "https://rdap.verisign.com/com/v1/domain/deskspur.com"
+    },
+    {
+      "domain": "tasklilt.app",
+      "status": "404",
+      "url": "https://pubapi.registry.google/rdap/domain/tasklilt.app"
+    },
+    {
+      "domain": "tasklilt.com",
+      "status": "404",
+      "url": "https://rdap.verisign.com/com/v1/domain/tasklilt.com"
+    },
+    {
+      "domain": "chordleaf.app",
+      "status": "404",
+      "url": "https://pubapi.registry.google/rdap/domain/chordleaf.app"
+    },
+    {
+      "domain": "chordleaf.com",
+      "status": "404",
+      "url": "https://rdap.verisign.com/com/v1/domain/chordleaf.com"
+    }
+  ],
+  "app_store": [
+    {
+      "name": "Deskweft",
+      "url": "https://itunes.apple.com/search?term=Deskweft&entity=macSoftware&country=us&limit=25",
+      "resultCount": 18,
+      "names": [
+        "DeskWidgets - Desktop Widgets",
+        "Desk Remote Control",
+        "DoublePane",
+        "DesktopShelves Lite",
+        "Standly | Standing desk timer",
+        "Busy Tag",
+        "Mydoma Studio NEXT Web Clipper",
+        "SitWit - Posture & Breaks",
+        "HighDesign",
+        "Display Arranger",
+        "My Desktop Web",
+        "Cute Desk App \u2013 New Tab",
+        "Posturio",
+        "MakeItHome - Screen extender",
+        "Fleet: The Multibrowser",
+        "Stand - Standing desk app",
+        "Skrivbord: Desk Controller",
+        "Deskcenter Agent"
+      ]
+    },
+    {
+      "name": "Tasklilt",
+      "url": "https://itunes.apple.com/search?term=Tasklilt&entity=macSoftware&country=us&limit=25",
+      "resultCount": 20,
+      "names": [
+        "TaskFire : To-Do List & Tasks",
+        "gTasks - for Google Tasks",
+        "To Dos List",
+        "Focus Matrix \u2013 Task Manager",
+        "CalendarTask - Efficient life",
+        "gTasks Pro - for Google Tasks",
+        "Dona - Simple tasks",
+        "Tempodo: To Do List & Calendar",
+        "Tasks Wizard",
+        "Taskio: Tasks & To-Do list",
+        "EasyTasker for Asana",
+        "KissTask : Task List Manager",
+        "99 Tasks",
+        "SmallTask",
+        "Tasktic to do list",
+        "One Task",
+        "Veyrn",
+        "TaskPal \u2013 Task & Team Manager",
+        "Projects & Tasks",
+        "Yor Tasks"
+      ]
+    },
+    {
+      "name": "Chordleaf",
+      "url": "https://itunes.apple.com/search?term=Chordleaf&entity=macSoftware&country=us&limit=25",
+      "resultCount": 23,
+      "names": [
+        "Guitar Wiz - Tuner & Chords",
+        "Piano Chords and Scales",
+        "GuitarTab - Tabs & chords Pro",
+        "Chord Craft guitar chords tabs",
+        "Songs - The App For Musicians",
+        "Suggester 2 : Chords & Scales",
+        "ChordButter: Easy Songwriting",
+        "JustChords",
+        "Chordology",
+        "Chordable - MIDI Chords, Music",
+        "Guitar Chords Compass Lite",
+        "All Guitar Chords",
+        "Piano Chords Compass Lite",
+        "SongBook",
+        "ChordShapes : Guitar Chords",
+        "Chords Maestro Base",
+        "Chordio: compose & learn music",
+        "ChordPadX 2",
+        "StringMaster Lite",
+        "Guitar Chords Lite",
+        "Chords Compass Lite",
+        "KeyFinder DJ",
+        "ChordKit \u2013 Guitar Chords"
+      ]
+    },
+    {
+      "name": "Deskspur",
+      "url": "https://itunes.apple.com/search?term=Deskspur&entity=macSoftware&country=us&limit=25",
+      "resultCount": 13,
+      "names": [
+        "DeskWidgets - Desktop Widgets",
+        "Desk Remote Control",
+        "Standly | Standing desk timer",
+        "Display Arranger",
+        "Live Wallpapers - DeskThemes",
+        "Deskcenter Agent",
+        "Skrivbord: Desk Controller",
+        "DeskShift: Standing Desk",
+        "UpStanding: Desk Companion",
+        "Deskcap 4",
+        "OfficeFit - Desk Stretch Break",
+        "StandPilot",
+        "DeskCloak"
+      ]
+    }
+  ]
+}
