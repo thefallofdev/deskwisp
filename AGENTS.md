@@ -55,4 +55,5 @@ The native interpretation is documented in `Design/DESIGN-SYSTEM.md`. Imported s
 - Test outputs belong in the ignored project-local `.build/` directory. GitHub Actions runs core tests and type-checks the complete native app; live macOS 27 checks remain separate.
 - Inspect the actual native UI in both ordinary and compact layout states after UI changes.
 - Live mouse, scroll and window tests need the GUI app's Device Control permission. A shell-launched permission check is not a reliable indication of the GUI app's grant.
+- After the user refreshes an existing Device Control grant, restart the unchanged GUI app and start tools before treating unresponsive controls as a code regression. On macOS 27, DeskWisp 0.4 reported Active but needed that restart before physical mouse controls worked. Verify with real input; Active alone is insufficient. Avoid another rebuild or permission refresh when the restart resolves it.
 - Public distribution requires a stable Apple signing identity, notarization, updater decisions, and more device/OS testing. Private Space APIs make App Store distribution unsuitable without a separate supported feature set.

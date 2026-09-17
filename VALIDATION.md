@@ -7,7 +7,8 @@
 - The mouse controller, scroll engine, Space switcher and gesture backend are unchanged.
 - Updated native layout exports were visually checked with the reconnect toggle and Move & align action. Existing portfolio exports and README now show 0.4.
 - Candidate executable SHA-256: `fd579611bd48a3384d5cb3bb4b2376d7e2e4d5003ac7fbdb17894afa870155eb`.
-- The new bundle is installed. Live movement and Undo verification await refresh of its existing Device Control entry. The previous local build is retained outside the repository.
+- The new bundle is installed. After the user refreshed its existing Device Control entry, the app reported Active but the mouse controls were unresponsive. Quitting and reopening the same bundle, then starting tools, restored them without rebuilding or refreshing permissions again. The user confirmed Command + Mouse 4/5, Command + middle click and scrolling were working. The Spaces page reported a completed switch in 10 ms. This verifies the recovery, not its underlying macOS cause. The previous local build is retained outside the repository.
+- The live Move & align check stopped at preflight with an unavailable remembered Terminal window; no windows were moved. Successful cross-monitor movement and Undo still need live verification with all assigned windows visible.
 - A physical undock/redock cycle has not yet been verified. The reconnect state machine is tested with simulated topology changes; that does not establish real dock timing or window behaviour.
 
 ## 0.3 baseline — 16 September 2026
