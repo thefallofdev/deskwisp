@@ -1,5 +1,19 @@
 # DeskWisp validation
 
+## 0.5 — independent screenshot shortcuts, 17 September 2026
+
+- All 28 Swift Testing tests pass. New coverage verifies independent capture destinations, exact modifier matching, disabled controls, custom number/modifier shortcuts, duplicate and reserved-shortcut rejection, corrupt settings, isolated settings migration, precedence of the screenshot-specific destination, legacy backup migration, and preservation of absent/explicit native preference values.
+- Complete native app typecheck, candidate build, non-posting self-test and strict signature verification pass. The self-test reads native screenshot actions 28–31 and confirms their available bindings on this Mac without posting input.
+- The Screenshot page was visually reviewed in light and dark mode and at the 940 × 750 minimum window size. Ten refreshed native showcase exports use an inert fixture that neither reads user preferences nor posts input.
+- Corrected installed executable SHA-256: `b1ee5a38620bf3880cce13047a9dc6413c9350f054f15210aae5811b41a09de2`.
+- The Space gesture backend, scrolling implementation and layout engine are unchanged. The existing input controller now routes configured screenshot shortcuts to tagged native screenshot key events and suppresses repeat presses until key-up.
+- The updated bundle is installed. After the user refreshed Device Control, the unchanged app was restarted and tools started successfully. The live Screenshots page was checked with controls active. The previous verified 0.4 bundle is retained outside the repository.
+- Live setup/restore verification passed: recommended setup set the native destination to `file` and thumbnails to `true`; restoring the saved setup returned exactly to `clipboard` and `false` and disabled overrides. Use macOS defaults returned to files/thumbnails with overrides off. Recommended settings were then re-enabled. No native save-folder preference was changed.
+- The initial full-screen check exposed that macOS 27's separate `target-screenshot` remained `clipboard` despite the legacy `target` being `file`. The correction includes that key in setup, readiness checks and exact restoration, migrates the earlier backup before touching the new key, and notifies SystemUIServer of preference changes.
+- Live setup/restore on the corrected build verifies both destination keys switch to `file` with thumbnails on, then return to `clipboard` with thumbnails off. The earlier backup migrates correctly, and `target-screenrecording` stays unchanged.
+- After refreshing the corrected build's Device Control entry, the user confirmed the thumbnail fix: “all set. confirmed after refreshing.” The verified recommended setup is ⌘⇧4 → clipboard only and ⌘⇧3 → file with the editable thumbnail. No further executable changes were made after this confirmation.
+- Custom alternative shortcuts have automated routing coverage but were not physically exercised. No screenshot pixels, clipboard contents or user screen captures are collected by DeskWisp or committed to the repository.
+
 ## 0.4 — cross-monitor layouts, 17 September 2026
 
 - All 23 Swift Testing tests pass, including cross-display candidate selection, complete preflight, ambiguous/missing/reused windows, remembered window identity, old preset migration, stable reconnect detection, docking notification bursts, multiple monitor arrivals, cancellation and competing automatic layouts.

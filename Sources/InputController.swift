@@ -4,6 +4,9 @@ import QuartzCore
 
 @MainActor final class InputController: NSObject {
     var preferences = Preferences()
+    var screenshotPreferences = ScreenshotPreferences()
+    var screenshotFilePreviewsReady = false
+    var onScreenshot: ((String) -> Void)?
     let spaces = SpaceSwitcher()
     var onAction: ((String) -> Void)?
     var onFailure: ((String) -> Void)?
@@ -11,6 +14,7 @@ import QuartzCore
     private var source: CFRunLoopSource?
     private var capturedButtons: Set<Int64> = []
     private var capturedKeys: Set<Int64> = []
+    private var screenshotKeys: Set<Int64> = []
     private var scroll = ScrollIntegrator()
     private var scrollLink: CADisplayLink?
     private var accelerationX = WheelAcceleration()
@@ -50,7 +54,7 @@ import QuartzCore
         if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         tap = nil; source = nil; active = false
-        capturedButtons.removeAll(); capturedKeys.removeAll()
+        capturedButtons.removeAll(); capturedKeys.removeAll(); screenshotKeys.removeAll()
     }
 
     func update(_ value: Preferences) { cancelScroll(); preferences = value }
@@ -62,6 +66,9 @@ import QuartzCore
             stop(); onFailure?("Input paused by macOS. Resume when you’re ready."); return pass
         }
         guard active, event.getIntegerValueField(.eventSourceUserData) != spaceSnapEventTag else { return pass }
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        if type == .keyUp, screenshotKeys.remove(keyCode) != nil { return nil }
+        if type == .keyDown, screenshotKeys.contains(keyCode) { return nil }
         if type == .scrollWheel { return handleScroll(event) ? nil : pass }
         if type == .otherMouseUp || type == .otherMouseDragged {
             let button = event.getIntegerValueField(.mouseEventButtonNumber)
@@ -72,6 +79,23 @@ import QuartzCore
         }
         if type == .keyUp, capturedKeys.remove(event.getIntegerValueField(.keyboardEventKeycode)) != nil { return nil }
         if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .keyDown { cancelScroll() }
+        if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
+           let binding = screenshotPreferences.binding(code: keyCode, flags: event.flags) {
+            guard binding.output == .clipboard || screenshotFilePreviewsReady else {
+                onScreenshot?("macOS screenshot settings changed. Choose Repair file previews in Screenshots.")
+                return pass
+            }
+            let identifier = binding.kind.symbolicID(for: binding.output)
+            // Respect disabled system shortcuts; never claim a capture that was not dispatched.
+            let systemKeys = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, "com.apple.symbolichotkeys" as CFString) as? [String: [String: Any]]
+            guard systemKeys?[String(identifier)]?["enabled"] as? Bool != false, postSymbolic(identifier) else {
+                onScreenshot?("Enable macOS screenshot shortcuts in Keyboard → Keyboard Shortcuts → Screenshots.")
+                return pass
+            }
+            screenshotKeys.insert(keyCode)
+            onScreenshot?(binding.kind == .region ? "Select a region, or press Space to choose a window. Escape cancels." : "Full-screen capture requested with \(binding.output.title.lowercased()).")
+            return nil
+        }
         if type == .otherMouseDown, preferences.mouseEnabled {
             let button = event.getIntegerValueField(.mouseEventButtonNumber)
             if let action = preferences.action(button: button, flags: event.flags), perform(action) {

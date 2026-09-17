@@ -24,7 +24,7 @@ import SwiftUI
         app.applicationIconImage.setName(NSImage.applicationIconName)
         let pages: [(ToolPage, String)] = [
             (.layouts, "01-window-layouts"), (.mouse, "02-mouse-buttons"),
-            (.scrolling, "03-scrolling"), (.spaces, "04-instant-spaces")
+            (.scrolling, "03-scrolling"), (.spaces, "04-instant-spaces"), (.screenshots, "05-screenshots")
         ]
         for dark in [true, false] {
             let theme = dark ? "dark" : "light"
@@ -34,6 +34,7 @@ import SwiftUI
                 let height: CGFloat = switch page {
                 case .layouts: 1120
                 case .scrolling: 980
+                case .screenshots: 1000
                 default: 760
                 }
                 let size = CGSize(width: 1120, height: height)

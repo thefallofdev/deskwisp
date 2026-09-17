@@ -2,6 +2,15 @@ import Cocoa
 import Observation
 
 @MainActor @Observable final class AppModel {
+    var screenshotPreferences = ScreenshotPreferences.load() {
+        didSet {
+            if let data = try? JSONEncoder().encode(screenshotPreferences) { UserDefaults.standard.set(data, forKey: ScreenshotPreferences.key) }
+            input.screenshotPreferences = screenshotPreferences
+        }
+    }
+    var screenshotMessage = "Choose where each shortcut sends your capture."
+    var screenshotFilePreviewsReady = false
+    var canRestoreScreenshotSettings = UserDefaults.standard.data(forKey: ScreenshotSystemSnapshot.key) != nil
     var preferences = Preferences.load() {
         didSet {
             if let data = try? JSONEncoder().encode(preferences.validated) { UserDefaults.standard.set(data, forKey: Preferences.key) }
@@ -44,6 +53,11 @@ import Observation
     var onStatusChange: (() -> Void)?
 
     init() {
+        if let data = UserDefaults.standard.data(forKey: ScreenshotSystemSnapshot.key),
+           let saved = try? JSONDecoder().decode(ScreenshotSystemSnapshot.self, from: data), saved.version == nil {
+            let upgraded = saved.upgradingLegacyBackup(currentScreenshotTarget: ScreenshotSystem.read().screenshotTarget)
+            if let encoded = try? JSONEncoder().encode(upgraded) { UserDefaults.standard.set(encoded, forKey: ScreenshotSystemSnapshot.key) }
+        }
         if let data = UserDefaults.standard.data(forKey: "Layouts.v1") ?? UserDefaults(suiteName: "local.andrew.spacesnap.next")?.data(forKey: "Layouts.v1"),
            let saved = try? JSONDecoder().decode([LayoutPreset].self, from: data), !saved.isEmpty,
            saved.allSatisfy({ (2...6).contains($0.apps.count) && $0.gap.isFinite && (0...32).contains($0.gap) && $0.split.isFinite && (0.25...0.75).contains($0.split) }) { layouts = saved }
@@ -51,6 +65,8 @@ import Observation
         displays = DisplayChoice.current()
         targetDisplay = layouts[selectedLayout].displayID ?? displays.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.id ?? displays.first?.id ?? ""
         input.update(preferences)
+        input.screenshotPreferences = screenshotPreferences
+        input.onScreenshot = { [weak self] in self?.screenshotMessage = $0 }
         input.onAction = { [weak self] in self?.lastAction = $0 }
         input.spaces.onUpdate = { [weak self] in self?.lastAction = $0 }
         input.onFailure = { [weak self] reason in self?.active = false; self?.message = reason; self?.onStatusChange?() }
@@ -64,6 +80,8 @@ import Observation
 
     func refresh() {
         trusted = AXIsProcessTrusted()
+        screenshotFilePreviewsReady = ScreenshotSystem.read().filePreviewsReady
+        input.screenshotFilePreviewsReady = screenshotFilePreviewsReady
         let connected = DisplayChoice.current()
         if displays != connected { displays = connected }
         var found: [String] = []
@@ -85,6 +103,52 @@ import Observation
         active = true; message = "Your tools are active"; onStatusChange?()
     }
     func pause() { input.stop(); active = false; cancelRestoration(); message = "Paused — normal mouse input is restored"; onStatusChange?() }
+
+    func setScreenshotControls(_ enabled: Bool) {
+        if enabled {
+            if let problem = screenshotPreferences.problem { screenshotMessage = problem; return }
+            if !canRestoreScreenshotSettings {
+                guard let data = try? JSONEncoder().encode(ScreenshotSystem.read()) else { return }
+                UserDefaults.standard.set(data, forKey: ScreenshotSystemSnapshot.key)
+                canRestoreScreenshotSettings = true
+            }
+            guard ScreenshotSystem.prepareFilePreviews() else { screenshotMessage = "Couldn’t update macOS screenshot settings. Your shortcut overrides are still off."; return }
+            screenshotPreferences.enabled = true
+            screenshotMessage = "Ready: clipboard captures skip files and thumbnails. File captures keep the macOS editor."
+        } else {
+            screenshotPreferences.enabled = false
+            screenshotMessage = "Shortcut overrides are off. macOS file captures and thumbnails remain available."
+        }
+        refresh()
+    }
+    func editScreenshotBinding(_ binding: ScreenshotBinding) {
+        var updated = screenshotPreferences
+        guard let index = updated.bindings.firstIndex(where: { $0.kind == binding.kind }) else { return }
+        updated.bindings[index] = binding
+        if let problem = updated.problem { screenshotMessage = problem; return }
+        screenshotPreferences = updated
+        screenshotMessage = "\(binding.kind.title): \(binding.shortcut.title) → \(binding.output.title)."
+    }
+    func recommendedScreenshots() {
+        screenshotPreferences.bindings = ScreenshotBinding.defaults
+        setScreenshotControls(true)
+    }
+    func restoreScreenshotSettings() {
+        guard let data = UserDefaults.standard.data(forKey: ScreenshotSystemSnapshot.key),
+              let snapshot = try? JSONDecoder().decode(ScreenshotSystemSnapshot.self, from: data),
+              ScreenshotSystem.write(snapshot) else { screenshotMessage = "Couldn’t restore the previous macOS screenshot settings."; return }
+        screenshotPreferences.enabled = false
+        UserDefaults.standard.removeObject(forKey: ScreenshotSystemSnapshot.key)
+        canRestoreScreenshotSettings = false
+        screenshotMessage = "Previous macOS screenshot settings restored. DeskWisp’s screenshot overrides are off."
+        refresh()
+    }
+    func useMacScreenshotDefaults() {
+        guard ScreenshotSystem.prepareFilePreviews() else { screenshotMessage = "Couldn’t restore macOS file captures."; return }
+        screenshotPreferences.enabled = false
+        screenshotMessage = "macOS behavior restored: screenshots save as files with an editable thumbnail. Your save folder is unchanged."
+        refresh()
+    }
 
     private func cancelRestoration() {
         reconnects.cancelPending()

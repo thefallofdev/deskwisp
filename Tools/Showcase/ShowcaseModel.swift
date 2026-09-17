@@ -5,6 +5,10 @@ import Observation
 // reads preferences, starts input handling, scans windows, or requests access.
 @MainActor @Observable final class AppModel {
     var preferences = Preferences()
+    var screenshotPreferences = ScreenshotPreferences(enabled: true)
+    var screenshotMessage = "Region captures go straight to paste. Full-screen captures keep the macOS editor."
+    var screenshotFilePreviewsReady = true
+    var canRestoreScreenshotSettings = true
     var layouts = [LayoutPreset()]
     var selectedLayout = 0
     var active = true
@@ -43,6 +47,11 @@ import Observation
     func applyLayout() {}
     func setRestoreOnReconnect(_ enabled: Bool) {}
     func undoLayout() {}
+    func setScreenshotControls(_ enabled: Bool) {}
+    func editScreenshotBinding(_ binding: ScreenshotBinding) {}
+    func recommendedScreenshots() {}
+    func restoreScreenshotSettings() {}
+    func useMacScreenshotDefaults() {}
 }
 
 struct ShowcaseInput {

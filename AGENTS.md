@@ -19,6 +19,7 @@ The project owner explicitly authorized routine GitHub work on 16 September 2026
 ## Verified baseline
 
 - DeskWisp 0.3 is user-verified on macOS 27 with a Logitech G Pro Superlight: Smooth scrolling feels good and Command + Mouse 4/5 still switches Spaces instantly.
+- DeskWisp 0.5's corrected screenshot setup is user-verified: ⌘⇧4 copies without a file/thumbnail; ⌘⇧3 keeps files and the editable thumbnail. Native preference backup and restore were live-tested, including macOS 27's separate screenshot destination.
 - The selected identity is the teal window-and-wisp concept in `Brand/`; retain the recommended Smooth defaults unless a requested change calls for retuning.
 - Layout detection, exact alignment, and Undo were live-tested with Terminal above Calendar on the left and Notes on the right. The chosen display is explicit and saved per layout.
 - Keep this validation history accurate. Automated geometry tests do not replace physical scrolling, input responsiveness, or live window checks when those behaviours change.
@@ -33,6 +34,7 @@ The project owner explicitly authorized routine GitHub work on 16 September 2026
 - Avoid rebuilding the running app for documentation or repository-only changes. Validate candidate code separately before replacing the user's active bundle.
 - Fail open for ordinary input. Never capture primary buttons. Tag generated events. Cancel scroll tails on direct input and context changes.
 - Keep settings and action handling local. No analytics, cloud services, key logs, clipboard collection, or automatic startup without a requested feature.
+- Screenshot shortcuts dispatch native macOS actions; DeskWisp must not inspect or retain the resulting images. Preserve the native destination/thumbnail backup, exact modifier matching, separate per-capture destinations, duplicate/reserved-shortcut checks, and the normal ⌘⇧5 toolbar. macOS 27's `target-screenshot` overrides the older `target`; read/write/restore both and notify SystemUIServer after explicit setup/reset. Do not change `target-screenrecording` or the save folder. App launch and polling only read native capture preferences; launch may migrate DeskWisp's own saved backup.
 - Window layouts must preflight every slot, respect each app's minimum size, and provide Undo. Do not silently move an unrelated window from another Space.
 - Move & align gathers assigned windows across connected monitors' visible desktops. Reconnect restoration is opt-in per saved layout and runs only while tools are active. Keep stable display identities, bounded settling/retry behaviour, exact remembered window matching, cancellation on Pause/Undo/manual movement, and ambiguity checks. Do not turn this into continuous enforcement or move windows merely because the app launches.
 

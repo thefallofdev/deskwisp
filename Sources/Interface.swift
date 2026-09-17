@@ -6,15 +6,16 @@ import AppKit
 typealias ViewState<Value> = SwiftUI.State<Value>
 
 enum ToolPage: String, CaseIterable, Identifiable {
-    case mouse = "Mouse buttons", scrolling = "Scrolling", spaces = "Spaces", layouts = "Window layouts", general = "General"
+    case mouse = "Mouse buttons", scrolling = "Scrolling", spaces = "Spaces", layouts = "Window layouts", screenshots = "Screenshots", general = "General"
     var id: String { rawValue }
-    var icon: String { switch self { case .mouse: "computermouse"; case .scrolling: "arrow.up.and.down"; case .spaces: "rectangle.2.swap"; case .layouts: "rectangle.split.3x1"; case .general: "slider.horizontal.3" } }
+    var icon: String { switch self { case .mouse: "computermouse"; case .scrolling: "arrow.up.and.down"; case .spaces: "rectangle.2.swap"; case .layouts: "rectangle.split.3x1"; case .screenshots: "viewfinder"; case .general: "slider.horizontal.3" } }
     var caption: String {
         switch self {
         case .mouse: "Your mouse. Your shortcuts."
         case .scrolling: "Find the feel that keeps you in flow."
         case .spaces: "Another Space. No waiting around."
         case .layouts: "A place for everything you’re working on."
+        case .screenshots: "Capture it. Put it where you need it."
         case .general: "A quiet companion for your Mac."
         }
     }
@@ -101,6 +102,7 @@ struct RootView: View {
                         case .scrolling: scrollingPage
                         case .spaces: spacesPage
                         case .layouts: LayoutEditor(model: model)
+                        case .screenshots: ScreenshotSettings(model: model)
                         case .general: generalPage
                         }
                     }.frame(maxWidth: 780, alignment: .leading).padding(.horizontal, 32).padding(.bottom, 32)
@@ -284,7 +286,69 @@ struct RootView: View {
             setupNote
             SectionCaption(text: "Made to stay out of your way")
             Text("Settings live on this Mac. No account, analytics, or cloud service. Close this window and your tools remain in the menu bar.").font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(4)
-            Text("DeskWisp · Development preview 0.4").font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
+            Text("DeskWisp · Development preview 0.5").font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
+        }
+    }
+}
+
+struct ScreenshotSettings: View {
+    @Bindable var model: AppModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Card {
+                SettingRow(title: "Manage screenshot shortcuts", note: "Separate destinations for each capture. Works while tools are active.") {
+                    Toggle("Manage screenshot shortcuts", isOn: Binding(get: { model.screenshotPreferences.enabled }, set: { model.setScreenshotControls($0) }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+            }
+            ForEach(model.screenshotPreferences.bindings) { binding in
+                Card {
+                    SettingRow(title: binding.kind.title, note: binding.output == .clipboard ? "Ready to paste. No file or floating thumbnail." : "Click the thumbnail to edit, or let it save to your screenshot folder.") {
+                        Picker("\(binding.kind.title) destination", selection: Binding(get: { binding.output }, set: {
+                            var updated = binding; updated.output = $0; model.editScreenshotBinding(updated)
+                        })) {
+                            ForEach(ScreenshotOutput.allCases) { Text($0.title).tag($0) }
+                        }.labelsHidden().frame(width: 172)
+                    }
+                    Divider().padding(.horizontal, 18)
+                    HStack(spacing: 8) {
+                        Text("Shortcut").font(.system(size: 12)).foregroundStyle(.secondary)
+                        Spacer()
+                        Picker("\(binding.kind.title) modifiers", selection: Binding(get: { binding.shortcut.modifiers }, set: {
+                            var updated = binding; updated.shortcut.modifiers = $0; model.editScreenshotBinding(updated)
+                        })) {
+                            ForEach(ScreenshotModifiers.allCases) { Text($0.title).tag($0) }
+                        }.labelsHidden().frame(width: 105)
+                        Picker("\(binding.kind.title) key", selection: Binding(get: { binding.shortcut.digit }, set: {
+                            var updated = binding; updated.shortcut.digit = $0; model.editScreenshotBinding(updated)
+                        })) {
+                            ForEach(0...9, id: \.self) { Text(String($0)).tag($0) }
+                        }.labelsHidden().frame(width: 60)
+                    }.padding(.horizontal, 18).padding(.vertical, 12)
+                }
+            }
+            Label("To capture a window, use the region shortcut, then press Space. Escape cancels.", systemImage: "macwindow")
+                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if model.screenshotPreferences.enabled && !model.screenshotFilePreviewsReady {
+                Card {
+                    SettingRow(title: "macOS screenshot settings changed", note: "File captures need files and thumbnails enabled. Clipboard captures still go straight to paste.") {
+                        Button("Repair file previews") { model.setScreenshotControls(true) }.buttonStyle(QuietButtonStyle())
+                    }
+                }
+            }
+            HStack {
+                Button("Use recommended setup") { model.recommendedScreenshots() }
+                Button("Use macOS defaults") { model.useMacScreenshotDefaults() }
+            }.buttonStyle(QuietButtonStyle())
+            Text(model.screenshotMessage).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel("Screenshot status: \(model.screenshotMessage)")
+            Divider()
+            Text("Enabling sets macOS to file captures with thumbnails; DeskWisp sends your clipboard shortcuts directly to paste. Your save folder stays unchanged. Pause or Quit uses the macOS behavior. ⌘⇧5 remains available.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Restore settings from before DeskWisp") { model.restoreScreenshotSettings() }
+                .buttonStyle(.plain).foregroundStyle(Design.accent).font(.system(size: 12))
+                .disabled(!model.canRestoreScreenshotSettings)
+            if !model.active { Text("Start tools to use these screenshot shortcuts.").font(.system(size: 12, weight: .medium)) }
         }
     }
 }

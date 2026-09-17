@@ -14,7 +14,7 @@ func runSelfTests() -> Never {
     for (phase, length) in [(GesturePhase.began, 68), (.changed, 68), (.ended, 96)] {
         valid = valid && makeAugmentedDockEvent(phase, right: true).map { generateIOHIDPayload($0).count == length } == true
     }
-    for identifier in [UInt32(32), 79, 81] {
+    for identifier in [UInt32(28), 29, 30, 31, 32, 79, 81] {
         var equivalent: UInt16 = 0, key: UInt16 = 0
         var flags: UInt32 = 0
         let result = getSymbolicHotKeyValue(identifier, &equivalent, &key, &flags)
