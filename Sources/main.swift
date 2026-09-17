@@ -20,7 +20,7 @@ import SwiftUI
         menu.addItem(item("Open DeskWisp…", #selector(showWindow)))
         toggleItem = item("Start tools", #selector(toggle)); menu.addItem(toggleItem)
         menu.addItem(.separator())
-        menu.addItem(item("Apply current layout", #selector(applyLayout)))
+        menu.addItem(item("Move & align current layout", #selector(applyLayout)))
         menu.addItem(item("Undo layout", #selector(undoLayout)))
         menu.addItem(.separator())
         let quit = item("Quit DeskWisp", #selector(quit)); quit.keyEquivalent = "q"; menu.addItem(quit)

@@ -284,7 +284,7 @@ struct RootView: View {
             setupNote
             SectionCaption(text: "Made to stay out of your way")
             Text("Settings live on this Mac. No account, analytics, or cloud service. Close this window and your tools remain in the menu bar.").font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(4)
-            Text("DeskWisp · Development preview 0.3").font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
+            Text("DeskWisp · Development preview 0.4").font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
         }
     }
 }
@@ -319,6 +319,11 @@ struct LayoutEditor: View {
                     Spacer()
                     Button("Use current windows") { model.detectLayout() }.buttonStyle(QuietButtonStyle())
                 }.padding(17)
+                Divider()
+                SettingRow(title: "Restore when display reconnects", note: "Return this layout after docking, while tools are active. One automatic layout per display.") {
+                    Toggle("Restore when display reconnects", isOn: Binding(get: { layout.restoreOnReconnect == true }, set: { model.setRestoreOnReconnect($0) }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
             }
             HStack(spacing: 12) {
                 Picker("Saved layout", selection: $model.selectedLayout) {
@@ -393,7 +398,7 @@ struct LayoutEditor: View {
                     HStack { Button("Open assigned apps") { model.openLayoutApps() }.buttonStyle(QuietButtonStyle()); Spacer() }
                 }.padding(.top, 12)
             }.font(.system(size: 12))
-            Text("Layouts use the selected display’s current Space. App minimum sizes still apply. Full-screen windows are excluded. Saved automatically.").font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Move & align brings assigned windows from visible desktops to this display’s current Space. Hidden, minimized and full-screen windows are excluded. App minimum sizes still apply. Saved automatically.").font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.onChange(of: model.selectedLayout) { _, _ in model.selectLayout() }
     }
 }
@@ -403,7 +408,7 @@ struct LayoutActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
-                Button("Align windows") { model.applyLayout() }.buttonStyle(.borderedProminent).controlSize(.large)
+                Button("Move & align") { model.applyLayout() }.buttonStyle(.borderedProminent).controlSize(.large)
                 Button("Undo") { model.undoLayout() }.buttonStyle(QuietButtonStyle()).disabled(!model.canUndoLayout)
                 Spacer()
                 Text(model.targetName).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)

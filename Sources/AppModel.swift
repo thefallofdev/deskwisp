@@ -11,7 +11,11 @@ import Observation
     var layouts: [LayoutPreset] = [LayoutPreset()] {
         didSet { if let data = try? JSONEncoder().encode(layouts) { UserDefaults.standard.set(data, forKey: "Layouts.v1") } }
     }
-    var selectedLayout = 0
+    var selectedLayout = 0 {
+        didSet {
+            if layouts.indices.contains(selectedLayout) { UserDefaults.standard.set(layouts[selectedLayout].id.uuidString, forKey: "SelectedLayout.v1") }
+        }
+    }
     var active = false
     var trusted = false
     var conflicts: [String] = []
@@ -27,7 +31,12 @@ import Observation
         }
     }
     var targetName: String { displays.first(where: { $0.id == targetDisplay }).map { "Display \($0.number) · \($0.name)" } ?? "Display disconnected — choose another" }
-    private var captured: [UUID: [WindowArranger.Window]] = [:]
+    private var captured: [UUID: [WindowReference]] = [:]
+    private var reconnects = DisplayReconnectTracker()
+    private var pendingRestores: [UUID: (displayID: String, deadline: TimeInterval)] = [:]
+    private var automaticMessages: [String] = []
+    private var automaticUndoStarted = false
+    private var screenObserver: NSObjectProtocol?
     private var displayLabels: [NSPanel] = []
     let input = InputController()
     let arranger = WindowArranger()
@@ -38,13 +47,17 @@ import Observation
         if let data = UserDefaults.standard.data(forKey: "Layouts.v1") ?? UserDefaults(suiteName: "local.andrew.spacesnap.next")?.data(forKey: "Layouts.v1"),
            let saved = try? JSONDecoder().decode([LayoutPreset].self, from: data), !saved.isEmpty,
            saved.allSatisfy({ (2...6).contains($0.apps.count) && $0.gap.isFinite && (0...32).contains($0.gap) && $0.split.isFinite && (0.25...0.75).contains($0.split) }) { layouts = saved }
+        if let savedID = UserDefaults.standard.string(forKey: "SelectedLayout.v1"), let index = layouts.firstIndex(where: { $0.id.uuidString == savedID }) { selectedLayout = index }
         displays = DisplayChoice.current()
-        targetDisplay = layouts[0].displayID ?? displays.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.id ?? displays.first?.id ?? ""
+        targetDisplay = layouts[selectedLayout].displayID ?? displays.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.id ?? displays.first?.id ?? ""
         input.update(preferences)
         input.onAction = { [weak self] in self?.lastAction = $0 }
         input.spaces.onUpdate = { [weak self] in self?.lastAction = $0 }
         input.onFailure = { [weak self] reason in self?.active = false; self?.message = reason; self?.onStatusChange?() }
         refresh()
+        screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
         poller = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         loadApplications()
     }
@@ -60,6 +73,7 @@ import Observation
         if running.contains(where: { $0.bundleIdentifier == "local.andrew.spacesnap.next" }) { found.append("SpaceSnap Next") }
         conflicts = found
         if active && (!trusted || !found.isEmpty) { pause(); message = !trusted ? "Device Control access is needed." : "Paused while \(found.joined(separator: " and ")) is running." }
+        restoreReconnectedDisplays(connected)
         onStatusChange?()
     }
     func toggleActive() {
@@ -70,7 +84,73 @@ import Observation
         guard input.start() else { message = "macOS could not connect input controls. Check access, then reopen the app."; return }
         active = true; message = "Your tools are active"; onStatusChange?()
     }
-    func pause() { input.stop(); active = false; message = "Paused — normal mouse input is restored"; onStatusChange?() }
+    func pause() { input.stop(); active = false; cancelRestoration(); message = "Paused — normal mouse input is restored"; onStatusChange?() }
+
+    private func cancelRestoration() {
+        reconnects.cancelPending()
+        pendingRestores.removeAll()
+        automaticMessages.removeAll()
+        automaticUndoStarted = false
+    }
+
+    func setRestoreOnReconnect(_ enabled: Bool) {
+        guard layouts.indices.contains(selectedLayout) else { return }
+        cancelRestoration()
+        if enabled {
+            guard !targetDisplay.isEmpty else { layoutMessage = "Choose a display first."; return }
+            layouts[selectedLayout].displayID = targetDisplay
+            for index in layouts.indices where index != selectedLayout && layouts[index].displayID == targetDisplay {
+                layouts[index].restoreOnReconnect = false
+            }
+        }
+        layouts[selectedLayout].restoreOnReconnect = enabled
+        layoutMessage = enabled ? "This layout will return when its display reconnects while tools are active. Move & align also works any time." : "Automatic restore is off for this layout. Use Move & align whenever you need it."
+    }
+
+    private func restoreReconnectedDisplays(_ connected: [DisplayChoice]) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let ids = Set(connected.map(\.id))
+        let returned = reconnects.update(connected, enabled: active && trusted, now: now)
+        guard active && trusted else { pendingRestores.removeAll(); return }
+        if !returned.isEmpty {
+            if pendingRestores.isEmpty { automaticMessages.removeAll(); automaticUndoStarted = false }
+            for layout in layouts where layout.restoreOnReconnect == true {
+                if let id = layout.displayID, returned.contains(id) {
+                    pendingRestores[layout.id] = (id, now + 12)
+                }
+            }
+        }
+        pendingRestores = pendingRestores.filter { ids.contains($0.value.displayID) }
+        guard reconnects.isSettled(at: now) else { return }
+        // Iterate in saved order for consistent reporting; matching never relies
+        // on that order to choose windows or resolve competing automatic layouts.
+        for layout in layouts {
+            guard let pending = pendingRestores[layout.id] else { continue }
+            guard layout.restoreOnReconnect == true, layout.displayID == pending.displayID,
+                  let screen = DisplayChoice.screen(id: pending.displayID) else {
+                pendingRestores.removeValue(forKey: layout.id); continue
+            }
+            if AutomaticLayouts.conflicts(layout, in: layouts, connected: ids) {
+                automaticMessages.append("\(layout.name): another automatic layout shares its display or apps. Turn off restore on one of them.")
+                pendingRestores.removeValue(forKey: layout.id)
+                continue
+            }
+            let result = arranger.apply(layout, screen: screen, captured: captured[layout.id], preservingUndo: automaticUndoStarted)
+            if result.attemptedMove { automaticUndoStarted = true }
+            if !result.windows.isEmpty { captured[layout.id] = result.windows.map(\.reference) }
+            canUndoLayout = arranger.canUndo
+            if result.retryable && now < pending.deadline {
+                layoutMessage = "Waiting for \(layout.name)’s windows after reconnecting."
+                continue
+            }
+            pendingRestores.removeValue(forKey: layout.id)
+            automaticMessages.append("\(layout.name): \(result.message)")
+        }
+        if pendingRestores.isEmpty && !automaticMessages.isEmpty {
+            layoutMessage = automaticMessages.joined(separator: " ")
+            automaticMessages.removeAll()
+        }
+    }
     func openPrivacy() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
@@ -105,8 +185,7 @@ import Observation
         layouts.append(preset); selectedLayout = layouts.count - 1
     }
     private func screenForSelection() -> NSScreen? {
-        guard let index = displays.firstIndex(where: { $0.id == targetDisplay }), NSScreen.screens.indices.contains(index) else { return nil }
-        return NSScreen.screens[index]
+        DisplayChoice.screen(id: targetDisplay)
     }
     func selectLayout() {
         if let saved = layouts[selectedLayout].displayID { targetDisplay = saved }
@@ -134,9 +213,9 @@ import Observation
         preset.style = match.style; preset.focusShare = match.split; preset.displayID = targetDisplay
         let ordered = match.order.map { windows[$0] }
         preset.apps = ordered.map { $0.path }
-        layouts.append(preset); selectedLayout = layouts.count - 1; captured[preset.id] = ordered
+        layouts.append(preset); selectedLayout = layouts.count - 1; captured[preset.id] = ordered.map(\.reference)
         let confidence = match.error < 0.025 ? "Detected" : "Suggested"
-        layoutMessage = "\(confidence) \(match.style.title.lowercased()) with \(windows.count) windows on \(targetName). Check the preview, then Align windows. Nothing has moved yet."
+        layoutMessage = "\(confidence) \(match.style.title.lowercased()) with \(windows.count) windows on \(targetName). Check the preview, then Move & align. Nothing has moved yet."
     }
     func identifyDisplays() {
         for panel in displayLabels { panel.orderOut(nil) }
@@ -161,13 +240,16 @@ import Observation
         }
     }
     func applyLayout() {
+        cancelRestoration()
         guard let screen = screenForSelection() else { layoutMessage = "That display is disconnected. Choose a connected display."; return }
         let preset = layouts[selectedLayout]
-        layoutMessage = arranger.apply(preset, screen: screen, captured: captured[preset.id]); canUndoLayout = arranger.canUndo
+        let result = arranger.apply(preset, screen: screen, captured: captured[preset.id])
+        if !result.windows.isEmpty { captured[preset.id] = result.windows.map(\.reference) }
+        layoutMessage = result.message; canUndoLayout = arranger.canUndo
     }
-    func undoLayout() { layoutMessage = arranger.undo(); canUndoLayout = arranger.canUndo }
+    func undoLayout() { cancelRestoration(); layoutMessage = arranger.undo(); canUndoLayout = arranger.canUndo }
     func openLayoutApps() {
         for path in layouts[selectedLayout].apps.compactMap({ $0 }) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
-        layoutMessage = "Bring these windows onto your chosen Space, then apply the layout."
+        layoutMessage = "Show the assigned windows on visible desktops, then choose Move & align to bring them to the selected display."
     }
 }

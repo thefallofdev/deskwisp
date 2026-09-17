@@ -155,6 +155,122 @@ func smoothWheelConservesDistance(at interval: Double) {
     let old = try JSONDecoder().decode(LayoutPreset.self, from: JSONSerialization.data(withJSONObject: object))
     #expect(old.displayID == nil)
     #expect(old.split == 0.5)
+    #expect(old.restoreOnReconnect != true)
+}
+
+@Test func reconnectPreferenceRoundTripsWithoutOptingInOldLayouts() throws {
+    var layout = LayoutPreset()
+    layout.displayID = "external-monitor"
+    layout.restoreOnReconnect = true
+    let encoded = try JSONEncoder().encode(layout)
+    #expect(try JSONDecoder().decode(LayoutPreset.self, from: encoded).restoreOnReconnect == true)
+    var object = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+    object.removeValue(forKey: "restoreOnReconnect")
+    let old = try JSONDecoder().decode(LayoutPreset.self, from: JSONSerialization.data(withJSONObject: object))
+    #expect(old.restoreOnReconnect != true)
+    #expect(old.displayID == "external-monitor")
+}
+
+private func candidate(_ id: UInt32, _ app: String, pid: Int32 = 100) -> WindowCandidate {
+    WindowCandidate(reference: WindowReference(id: id, pid: pid), path: "/Applications/\(app).app")
+}
+
+@Test func gatherMatchesAssignedAppsAcrossTheVisibleDesktopsInSlotOrder() throws {
+    let windows = [candidate(8, "Notes"), candidate(9, "Unassigned"), candidate(4, "Terminal"), candidate(6, "Calendar")]
+    let apps = ["Terminal", "Calendar", "Notes"].map { Optional("/Applications/\($0).app") }
+    #expect(try WindowSelection.resolve(apps, among: windows) == [windows[2].reference, windows[3].reference, windows[0].reference])
+}
+
+@Test func gatherPreflightsAllSlotsAndRejectsAmbiguousOrReusedWindows() {
+    let apps = ["/Applications/Terminal.app", "/Applications/Notes.app"]
+    let terminal = candidate(1, "Terminal"), notes = candidate(2, "Notes")
+    #expect(throws: WindowSelection.Failure.missing("Notes")) { try WindowSelection.resolve(apps, among: [terminal]) }
+    #expect(throws: WindowSelection.Failure.ambiguous("Notes")) { try WindowSelection.resolve(apps, among: [terminal, notes, candidate(3, "Notes")]) }
+    #expect(throws: WindowSelection.Failure.missing("Notes")) { try WindowSelection.resolve([notes.path, notes.path], among: [notes]) }
+    #expect(throws: WindowSelection.Failure.unassigned) { try WindowSelection.resolve([terminal.path, nil], among: [terminal]) }
+}
+
+@Test func rememberedWindowsKeepTheirIdentityAfterMovingMonitors() throws {
+    let first = candidate(1, "Terminal"), second = candidate(2, "Terminal")
+    #expect(try WindowSelection.resolve([first.path, second.path], among: [first, second], remembered: [second.reference, first.reference]) == [second.reference, first.reference])
+    #expect(throws: WindowSelection.Failure.rememberedMissing("Terminal")) {
+        try WindowSelection.resolve([first.path], among: [second], remembered: [first.reference])
+    }
+    #expect(throws: WindowSelection.Failure.rememberedMissing("Terminal")) {
+        try WindowSelection.resolve([first.path], among: [candidate(1, "Terminal", pid: 200)], remembered: [first.reference])
+    }
+    #expect(throws: WindowSelection.Failure.rememberedMissing("Terminal")) {
+        try WindowSelection.resolve([first.path, second.path], among: [first, second], remembered: [first.reference, first.reference])
+    }
+}
+
+private func display(_ id: String, number: Int = 1, width: CGFloat = 1920) -> DisplayChoice {
+    let frame = CGRect(x: 0, y: 0, width: width, height: 1080)
+    return DisplayChoice(id: id, number: number, name: id, frame: frame, visibleFrame: frame)
+}
+
+@Test func reconnectWaitsForStableTopologyThenFiresOnlyOnce() {
+    var tracker = DisplayReconnectTracker()
+    let laptop = display("laptop"), external = display("external", number: 2)
+    #expect(tracker.update([laptop, external], enabled: true, now: 0).isEmpty)
+    #expect(tracker.update([laptop], enabled: true, now: 1).isEmpty)
+    #expect(tracker.update([laptop, external], enabled: true, now: 2).isEmpty)
+    #expect(tracker.update([laptop, external], enabled: true, now: 3.9).isEmpty)
+    #expect(tracker.update([laptop, external], enabled: true, now: 4) == ["external"])
+    #expect(tracker.update([laptop, external], enabled: true, now: 30).isEmpty)
+}
+
+@Test func resolutionAndRenumberingDoNotTriggerRestoreAndDockStormsSettle() {
+    var tracker = DisplayReconnectTracker()
+    let laptop = display("laptop"), external = display("external", number: 2)
+    _ = tracker.update([laptop, external], enabled: true, now: 0)
+    let resized = display("external", number: 3, width: 2560)
+    #expect(tracker.update([resized, laptop], enabled: true, now: 1).isEmpty)
+    #expect(tracker.update([resized, laptop], enabled: true, now: 3).isEmpty)
+    _ = tracker.update([laptop], enabled: true, now: 4)
+    _ = tracker.update([laptop, external], enabled: true, now: 5)
+    _ = tracker.update([laptop, resized], enabled: true, now: 6)
+    #expect(tracker.update([laptop, resized], enabled: true, now: 7).isEmpty)
+    #expect(tracker.update([laptop, resized], enabled: true, now: 8) == ["external"])
+}
+
+@Test func pauseUndoAndDisconnectCancelPendingRestoration() {
+    let laptop = display("laptop"), external = display("external", number: 2)
+    var tracker = DisplayReconnectTracker()
+    _ = tracker.update([laptop], enabled: true, now: 0)
+    _ = tracker.update([laptop, external], enabled: true, now: 1)
+    #expect(tracker.update([laptop], enabled: true, now: 2).isEmpty)
+    #expect(tracker.update([laptop], enabled: true, now: 5).isEmpty)
+    _ = tracker.update([laptop, external], enabled: false, now: 6)
+    #expect(tracker.update([laptop, external], enabled: true, now: 10).isEmpty)
+    _ = tracker.update([laptop], enabled: true, now: 11)
+    _ = tracker.update([laptop, external], enabled: true, now: 12)
+    tracker.cancelPending()
+    #expect(tracker.update([laptop, external], enabled: true, now: 16).isEmpty)
+}
+
+@Test func dockWithMultipleMonitorsCollectsBothArrivals() {
+    var tracker = DisplayReconnectTracker()
+    let laptop = display("laptop"), left = display("left", number: 2), right = display("right", number: 3)
+    _ = tracker.update([laptop], enabled: true, now: 0)
+    _ = tracker.update([laptop, left], enabled: true, now: 1)
+    _ = tracker.update([laptop, left, right], enabled: true, now: 2)
+    #expect(tracker.update([laptop, left, right], enabled: true, now: 4) == ["left", "right"])
+    #expect(tracker.update([laptop, left, right], enabled: true, now: 6).isEmpty)
+}
+
+@Test func automaticLayoutsCannotFightOverDisplaysOrApps() {
+    var first = LayoutPreset(), second = LayoutPreset()
+    first.displayID = "left"; second.displayID = "right"
+    first.restoreOnReconnect = true; second.restoreOnReconnect = true
+    #expect(AutomaticLayouts.conflicts(first, in: [first, second], connected: ["left", "right"]))
+    #expect(!AutomaticLayouts.conflicts(first, in: [first, second], connected: ["left"]))
+    second.apps = ["/Applications/Other.app", "/Applications/Another.app"]
+    #expect(!AutomaticLayouts.conflicts(first, in: [first, second], connected: ["left", "right"]))
+    second.displayID = "left"
+    #expect(AutomaticLayouts.conflicts(first, in: [first, second], connected: ["left", "right"]))
+    second.restoreOnReconnect = false
+    #expect(!AutomaticLayouts.conflicts(first, in: [first, second], connected: ["left", "right"]))
 }
 
 @Test func settingsMigrationKeepsBindingsButUsesNewScrollDefaults() throws {

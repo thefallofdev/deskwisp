@@ -12,7 +12,7 @@ import Observation
     var conflicts: [String] = []
     var message = "Your tools are active"
     var lastAction = "Your shortcuts are ready."
-    var layoutMessage = "Review your arrangement, then align the windows on your chosen display."
+    var layoutMessage = "Move your assigned windows to their saved positions on the chosen display."
     var canUndoLayout = false
     var applications: [AppChoice] = []
     var targetDisplay = "demo-external"
@@ -41,6 +41,7 @@ import Observation
     func selectLayout() {}
     func openLayoutApps() {}
     func applyLayout() {}
+    func setRestoreOnReconnect(_ enabled: Bool) {}
     func undoLayout() {}
 }
 

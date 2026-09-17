@@ -9,7 +9,7 @@ if [[ -d "$developer_path/Library/Developer/Frameworks/Testing.framework" ]]; th
     testing_macros="$developer_path/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib"
     # Beta CLT omits runtime and macro paths from SwiftPM. Compile the same Swift
     # Testing suite directly, avoiding its build-database error in this workspace.
-    xcrun swiftc -parse-as-library Sources/Preferences.swift Sources/Layouts.swift Sources/GestureCore.swift \
+    xcrun swiftc -parse-as-library Sources/Preferences.swift Sources/Layouts.swift Sources/LayoutRestoration.swift Sources/GestureCore.swift \
         Tests/CoreTests.swift Tests/TestRunner.swift -o "$test_output/deskwisp-tests" \
         -F "$testing_frameworks" -framework Testing \
         -F /System/Library/PrivateFrameworks -framework SkyLight \

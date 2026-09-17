@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     targets: [
         .target(name: "DeskWispCore", path: "Sources", exclude: ["InputController.swift", "SpaceSwitcher.swift", "AppModel.swift", "Interface.swift", "main.swift"],
-                sources: ["Preferences.swift", "Layouts.swift", "GestureCore.swift"],
+                sources: ["Preferences.swift", "Layouts.swift", "LayoutRestoration.swift", "GestureCore.swift"],
                 linkerSettings: [.unsafeFlags(["-F", "/System/Library/PrivateFrameworks"]), .linkedFramework("SkyLight")]),
         .testTarget(name: "DeskWispCoreTests", dependencies: ["DeskWispCore"], path: "Tests", exclude: ["SelfTests.swift"])
     ], swiftLanguageModes: [.v5]

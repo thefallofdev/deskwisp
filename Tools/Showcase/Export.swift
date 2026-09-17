@@ -32,7 +32,7 @@ import SwiftUI
             app.appearance = appearance
             for (page, name) in pages {
                 let height: CGFloat = switch page {
-                case .layouts: 1000
+                case .layouts: 1120
                 case .scrolling: 980
                 default: 760
                 }

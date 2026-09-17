@@ -65,6 +65,8 @@ struct LayoutPreset: Codable, Identifiable, Equatable {
     // Optional fields retain compatibility with saved layouts from 0.2.
     var focusShare: Double? = 0.55
     var displayID: String?
+    // Missing in older presets: automatic movement stays opt-in.
+    var restoreOnReconnect: Bool?
     var split: Double { focusShare ?? 0.5 }
     var apps: [String?] = ["/System/Applications/Utilities/Terminal.app", "/System/Applications/Calendar.app", "/System/Applications/Notes.app"]
 }
@@ -138,11 +140,16 @@ struct DisplayChoice: Identifiable, Equatable {
     let frame: CGRect
     let visibleFrame: CGRect
     var label: String { "\(number) · \(name) · \(Int(frame.width)) × \(Int(frame.height))" }
+    @MainActor static func identifier(for screen: NSScreen) -> String {
+        let display = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+        return CGDisplayCreateUUIDFromDisplayID(display).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String } ?? String(display)
+    }
+    @MainActor static func screen(id: String) -> NSScreen? {
+        NSScreen.screens.first { identifier(for: $0) == id }
+    }
     @MainActor static func current() -> [Self] {
         NSScreen.screens.enumerated().map { i, screen in
-            let display = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
-            let uuid = CGDisplayCreateUUIDFromDisplayID(display).map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String } ?? String(display)
-            return Self(id: uuid, number: i + 1, name: screen.localizedName, frame: screen.frame, visibleFrame: screen.visibleFrame)
+            Self(id: identifier(for: screen), number: i + 1, name: screen.localizedName, frame: screen.frame, visibleFrame: screen.visibleFrame)
         }
     }
 }
@@ -154,8 +161,15 @@ struct DisplayChoice: Identifiable, Equatable {
         let pid: pid_t
         let path: String
         let frame: CGRect // AppKit coordinates
+        var reference: WindowReference { WindowReference(id: id, pid: pid) }
     }
-    struct Original { let window: AXUIElement; let frame: CGRect }
+    struct Original { let window: AXUIElement; let reference: WindowReference; let frame: CGRect }
+    struct ApplyResult {
+        let message: String
+        var windows: [Window] = []
+        var retryable = false
+        var attemptedMove = false
+    }
     private var originals: [Original] = []
     var canUndo: Bool { !originals.isEmpty }
     private var primaryTop: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
@@ -179,7 +193,9 @@ struct DisplayChoice: Identifiable, Equatable {
         let sized = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, dimensions)
         return moved == .success && sized == .success
     }
-    func scan(screen: NSScreen, exposedOnly: Bool) -> [Window] {
+    // nil gathers eligible windows across the currently visible desktops only.
+    // Detection still supplies a screen so it describes that monitor alone.
+    func scan(screen: NSScreen? = nil, exposedOnly: Bool) -> [Window] {
         guard AXIsProcessTrusted() else { return [] }
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -211,7 +227,7 @@ struct DisplayChoice: Identifiable, Equatable {
                       (attribute(window, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
                       let axFrame = frame(of: window) else { continue }
                 let cocoaFrame = flip(axFrame)
-                guard LayoutDetection.belongs(cocoaFrame, to: screen.frame, allScreens: NSScreen.screens.map(\.frame)) else { continue }
+                if let screen, !LayoutDetection.belongs(cocoaFrame, to: screen.frame, allScreens: NSScreen.screens.map(\.frame)) { continue }
                 var resizable = DarwinBoolean(false), movable = DarwinBoolean(false)
                 guard AXUIElementIsAttributeSettable(window, kAXSizeAttribute as CFString, &resizable) == .success,
                       AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &movable) == .success,
@@ -221,40 +237,31 @@ struct DisplayChoice: Identifiable, Equatable {
         }
         return result
     }
-    func apply(_ preset: LayoutPreset, screen: NSScreen, captured: [Window]? = nil) -> String {
-        guard AXIsProcessTrusted() else { return "Enable Device Control access before arranging windows." }
-        guard preset.apps.allSatisfy({ $0 != nil }) else { return "Add an app to every slot first." }
-        let available = scan(screen: screen, exposedOnly: false)
-        var selected: [Window] = []
-        for (slot, path) in preset.apps.enumerated() {
-            let candidates = available.filter { candidate in candidate.path == path && !selected.contains(where: { $0.id == candidate.id }) }
-            if let captured, captured.indices.contains(slot) {
-                let expected = captured[slot]
-                guard let exact = candidates.first(where: { $0.id == expected.id && $0.pid == expected.pid }) else {
-                    return "A detected window closed or moved to another display or Space. Use current windows again."
-                }
-                selected.append(exact)
-            } else {
-                let name = path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "App"
-                guard candidates.count == 1 else {
-                    return candidates.isEmpty ? "Open \(name) on the selected display and Space, then try again." : "\(name) has several windows here. Use current windows to select them by position."
-                }
-                selected.append(candidates[0])
-            }
-        }
+    func apply(_ preset: LayoutPreset, screen: NSScreen, captured: [WindowReference]? = nil, preservingUndo: Bool = false) -> ApplyResult {
+        guard AXIsProcessTrusted() else { return ApplyResult(message: "Enable Device Control access before arranging windows.") }
+        let available = scan(exposedOnly: false)
+        let references: [WindowReference]
+        do {
+            references = try WindowSelection.resolve(preset.apps, among: available.map { WindowCandidate(reference: $0.reference, path: $0.path) }, remembered: captured)
+        } catch let error as WindowSelection.Failure {
+            return ApplyResult(message: error.message, retryable: error.retryable)
+        } catch { return ApplyResult(message: "Could not identify this layout’s windows.") }
+        let selected = references.compactMap { reference in available.first { $0.reference == reference } }
+        guard selected.count == preset.apps.count else { return ApplyResult(message: "The available windows changed. Try again.", retryable: true) }
         let destinations = preset.style.frames(in: screen.visibleFrame, count: selected.count, gap: preset.gap, split: preset.split)
-        let old = selected.map { Original(window: $0.element, frame: flip($0.frame)) }
-        originals = old
+        let old = selected.map { Original(window: $0.element, reference: $0.reference, frame: flip($0.frame)) }
+        if !preservingUndo { originals = [] }
+        originals += old.filter { original in !originals.contains { $0.reference == original.reference } }
         var constrained = false
         for (window, cocoaFrame) in zip(selected, destinations) {
             let target = flip(cocoaFrame)
             guard set(window.element, frame: target) else {
                 for previous in old { _ = set(previous.window, frame: previous.frame) }
-                return "An app refused the layout. Previous positions were restored where possible."
+                return ApplyResult(message: "An app refused the layout. Previous positions were restored where possible.", attemptedMove: true)
             }
             if let actual = frame(of: window.element), abs(actual.width - target.width) > 6 || abs(actual.height - target.height) > 6 || abs(actual.minX - target.minX) > 6 || abs(actual.minY - target.minY) > 6 { constrained = true }
         }
-        return constrained ? "Layout applied to \(screen.localizedName). An app’s minimum window size prevents exact spacing. Undo is available." : "\(selected.count) windows aligned on \(screen.localizedName)."
+        return ApplyResult(message: constrained ? "Windows moved to \(screen.localizedName). An app’s minimum size or position constraint prevents exact spacing. Undo is available." : "\(selected.count) windows moved and aligned on \(screen.localizedName).", windows: selected, attemptedMove: true)
     }
     func undo() -> String {
         guard !originals.isEmpty else { return "No layout to undo yet." }

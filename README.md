@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, and reusable window layouts. Development preview 0.3, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, and reusable window layouts. Development preview 0.4, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -23,15 +23,25 @@ This build is locally signed. Rebuilding can invalidate its macOS permission ent
 
 1. Under **Apply to**, choose a monitor. Its number, name, workspace dimensions, and position appear together. **Identify displays** shows the corresponding number on each physical monitor.
 2. Click **Use current windows**. DeskWisp reads visible, resizable window positions on that display’s current Space, suggests the closest arrangement, and fills its slots. It excludes its own window, full-screen windows, minimized windows, and mostly covered windows. No windows move at this stage.
-3. Review the preview, change the arrangement or proportions if needed, then click **Align windows**. **Undo** restores the previous positions.
+3. Review the preview, change the arrangement or proportions if needed, then click **Move & align**. The assigned windows can be on any connected monitor's visible desktop; DeskWisp gathers them onto the selected display and fits them to the saved slots. **Undo** restores their previous positions, including their original monitors.
 
 **Focus right** gives you two stacked windows on the left and one full-height window on the right when using three slots. Other choices are Focus left, Focus top, Focus bottom, Columns, Rows, and Grid. Layouts support 2–6 windows, adjustable gaps, and adjustable focus proportions. The selected monitor is saved with each layout using its persistent display identity.
 
 Current-window detection records the specific windows for this session, so two windows from the same app can occupy different slots. After relaunch, a saved layout with several candidate windows from one app asks you to detect them again rather than choosing arbitrarily. Detection creates a saved “Current desk” layout; rename it if useful.
 
-For manual assignment, expand **Assign apps yourself** and drag an app into a slot, or click a slot to choose it. Right-click a slot to clear it. Open assigned apps does not move them between Spaces.
+For manual assignment, expand **Assign apps yourself** and drag an app into a slot, or click a slot to choose it. Right-click a slot to clear it. **Open assigned apps** opens the apps; **Move & align** moves their eligible windows. The menu bar also offers **Move & align current layout**.
 
-Layouts operate only on the chosen display’s current Space. Other Spaces and full-screen windows are not gathered automatically. Each app’s minimum window size still applies; DeskWisp reports when it prevents exact spacing. Undo remains available. A disconnected saved monitor must be replaced explicitly; the app does not silently target another one.
+The destination is the chosen display's current Space. Source windows must be on currently visible desktops. Hidden, minimized, full-screen windows and windows on other Spaces are excluded. Each app's minimum size still applies; DeskWisp reports when it prevents exact spacing. A disconnected saved monitor keeps its identity; the app does not silently target another one.
+
+## Return to your desk after docking
+
+Select your saved layout and its destination monitor, then enable **Restore when display reconnects**. While DeskWisp's tools are active, reconnecting that monitor restores the assigned windows even if undocking moved them onto the laptop screen. The setting is saved with the layout and starts off for existing layouts. The last selected layout is remembered across launches.
+
+DeskWisp waits for the display arrangement to settle for two seconds, then restores once. Temporarily unavailable windows get a bounded retry period of up to twelve seconds. Resolution changes and monitor renumbering alone do not trigger a restore. Pause, Undo, and a manual **Move & align** cancel pending automatic work. Launching DeskWisp or clicking Start tools does not move windows by itself.
+
+One automatic layout can be selected per display. Enabling another for that display replaces the previous selection. If enabled layouts on connected displays share assigned apps, automatic restoration reports the conflict instead of moving the same windows back and forth. When multiple windows belong to an app, detect the intended windows first with **Use current windows**; DeskWisp will not guess. Reconnecting does not launch closed apps or switch Spaces.
+
+Leave the reconnect toggle off for manual control. **Move & align** works whenever the selected monitor is connected, regardless of the toggle or whether the mouse tools are paused.
 
 ## Mouse and Spaces
 
@@ -66,7 +76,7 @@ All 13 official public Emil Kowalski skills remain project-local in `.agents/ski
 
 ## Build and verification
 
-Run `./build.sh` to compile and locally sign the app, and `./test.sh` for the Swift Testing suite. The build self-test creates gesture data without posting input. See VALIDATION.md for the current test results and live-test status.
+Run `./build.sh` to compile and locally sign the app, and `./test.sh` for the Swift Testing suite. Pass a destination bundle path to `build.sh` to validate a candidate without replacing the running app. The build self-test creates gesture data without posting input. See VALIDATION.md for the current test results and live-test status.
 
 GitHub Actions runs core tests and type-checks the native app on each pull request and update to `main`. Hosted checks do not replace live testing of macOS 27 Spaces, mouse feel, or window control. Build products stay in the ignored app bundle and `.build/` directory; the source, design assets, imported skills, and third-party notices are versioned.
 

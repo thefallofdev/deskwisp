@@ -34,6 +34,7 @@ The project owner explicitly authorized routine GitHub work on 16 September 2026
 - Fail open for ordinary input. Never capture primary buttons. Tag generated events. Cancel scroll tails on direct input and context changes.
 - Keep settings and action handling local. No analytics, cloud services, key logs, clipboard collection, or automatic startup without a requested feature.
 - Window layouts must preflight every slot, respect each app's minimum size, and provide Undo. Do not silently move an unrelated window from another Space.
+- Move & align gathers assigned windows across connected monitors' visible desktops. Reconnect restoration is opt-in per saved layout and runs only while tools are active. Keep stable display identities, bounded settling/retry behaviour, exact remembered window matching, cancellation on Pause/Undo/manual movement, and ambiguity checks. Do not turn this into continuous enforcement or move windows merely because the app launches.
 
 ## Design skills
 
