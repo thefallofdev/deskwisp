@@ -17,7 +17,11 @@ import Observation
     var message = "Your tools are active"
     var lastAction = "Your shortcuts are ready."
     var layoutMessage = "Move your assigned windows to their saved positions on the chosen display."
+    var layoutMode: LayoutPageMode = .singleWindow
     var canUndoLayout = false
+    var singleWindowChoices: [SingleWindowChoice] = [SingleWindowChoice(id: WindowReference(id: 1, pid: 1), name: "Safari")]
+    var selectedWindow: WindowReference? = WindowReference(id: 1, pid: 1)
+    var singleWindowGap = 20.0
     var applications: [AppChoice] = []
     var targetDisplay = "demo-external"
     var displays = [
@@ -45,6 +49,8 @@ import Observation
     func selectLayout() {}
     func openLayoutApps() {}
     func applyLayout() {}
+    func refreshSingleWindows() {}
+    func applySingleWindowGap() {}
     func setRestoreOnReconnect(_ enabled: Bool) {}
     func undoLayout() {}
     func setScreenshotControls(_ enabled: Bool) {}

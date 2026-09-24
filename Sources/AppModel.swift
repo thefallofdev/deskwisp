@@ -30,13 +30,19 @@ import Observation
     var conflicts: [String] = []
     var message = "Ready when you are"
     var lastAction = "Your shortcuts are ready."
-    var layoutMessage = "Choose a display, then use its current windows or assign apps yourself."
+    var layoutMessage = "Choose a window on this desktop, then apply the edge gap."
+    var layoutMode: LayoutPageMode = .singleWindow
     var canUndoLayout = false
+    var singleWindowChoices: [SingleWindowChoice] = []
+    var selectedWindow: WindowReference?
+    var singleWindowGap = UserDefaults.standard.object(forKey: "SingleWindowGap.v1") == nil ? 20.0 : UserDefaults.standard.double(forKey: "SingleWindowGap.v1") {
+        didSet { UserDefaults.standard.set(singleWindowGap, forKey: "SingleWindowGap.v1") }
+    }
     var applications: [AppChoice] = []
     var displays: [DisplayChoice] = []
     var targetDisplay = "" {
         didSet {
-            if layouts.indices.contains(selectedLayout), !targetDisplay.isEmpty { layouts[selectedLayout].displayID = targetDisplay }
+            if layoutMode == .saved, layouts.indices.contains(selectedLayout), !targetDisplay.isEmpty { layouts[selectedLayout].displayID = targetDisplay }
         }
     }
     var targetName: String { displays.first(where: { $0.id == targetDisplay }).map { "Display \($0.number) · \($0.name)" } ?? "Display disconnected — choose another" }
@@ -64,6 +70,7 @@ import Observation
         if let savedID = UserDefaults.standard.string(forKey: "SelectedLayout.v1"), let index = layouts.firstIndex(where: { $0.id.uuidString == savedID }) { selectedLayout = index }
         displays = DisplayChoice.current()
         targetDisplay = layouts[selectedLayout].displayID ?? displays.first(where: { $0.frame.contains(NSEvent.mouseLocation) })?.id ?? displays.first?.id ?? ""
+        if !singleWindowGap.isFinite || !(8...48).contains(singleWindowGap) { singleWindowGap = 20 }
         input.update(preferences)
         input.screenshotPreferences = screenshotPreferences
         input.onScreenshot = { [weak self] in self?.screenshotMessage = $0 }
@@ -254,6 +261,7 @@ import Observation
     func selectLayout() {
         if let saved = layouts[selectedLayout].displayID { targetDisplay = saved }
         else { layouts[selectedLayout].displayID = targetDisplay }
+        layoutMessage = "Choose a saved layout, then Move & align. Undo is available."
     }
     func clearSlot(_ slot: Int) {
         captured.removeValue(forKey: layouts[selectedLayout].id)
@@ -310,6 +318,30 @@ import Observation
         let result = arranger.apply(preset, screen: screen, captured: captured[preset.id])
         if !result.windows.isEmpty { captured[preset.id] = result.windows.map(\.reference) }
         layoutMessage = result.message; canUndoLayout = arranger.canUndo
+    }
+    func refreshSingleWindows() {
+        guard trusted else { singleWindowChoices = []; selectedWindow = nil; layoutMessage = "Enable Device Control access to find windows."; return }
+        guard let screen = screenForSelection() else { singleWindowChoices = []; selectedWindow = nil; layoutMessage = "That display is disconnected. Choose a connected display."; return }
+        let windows = arranger.scan(screen: screen, exposedOnly: false)
+        let grouped = Dictionary(grouping: windows, by: \.path)
+        singleWindowChoices = windows.map { window in
+            let name = URL(fileURLWithPath: window.path).deletingPathExtension().lastPathComponent
+            let peers = (grouped[window.path] ?? []).sorted { $0.id < $1.id }
+            let number = peers.firstIndex(where: { $0.id == window.id }).map { $0 + 1 } ?? 1
+            let suffix = peers.count > 1 ? " · Window \(number)" : ""
+            return SingleWindowChoice(id: window.reference, name: name + suffix)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if !singleWindowChoices.contains(where: { $0.id == selectedWindow }) { selectedWindow = nil }
+        layoutMessage = singleWindowChoices.isEmpty
+            ? "No adjustable windows on this display’s current desktop. Open a regular app window, then refresh."
+            : "Choose a window and apply the edge gap. Undo is available."
+    }
+    func applySingleWindowGap() {
+        cancelRestoration()
+        guard let screen = screenForSelection() else { layoutMessage = "That display is disconnected. Choose a connected display."; return }
+        guard let selectedWindow else { layoutMessage = "Choose a window first."; return }
+        layoutMessage = arranger.insetWindow(selectedWindow, on: screen, gap: singleWindowGap)
+        canUndoLayout = arranger.canUndo
     }
     func undoLayout() { cancelRestoration(); layoutMessage = arranger.undo(); canUndoLayout = arranger.canUndo }
     func openLayoutApps() {

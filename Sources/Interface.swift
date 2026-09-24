@@ -5,6 +5,8 @@ import AppKit
 // a same-named State macro, but does not ship its SwiftUIMacros compiler plugin.
 typealias ViewState<Value> = SwiftUI.State<Value>
 
+enum LayoutPageMode: String, CaseIterable { case singleWindow = "One window", saved = "Saved layouts" }
+
 enum ToolPage: String, CaseIterable, Identifiable {
     case mouse = "Mouse buttons", scrolling = "Scrolling", spaces = "Spaces", layouts = "Window layouts", screenshots = "Screenshots", general = "General"
     var id: String { rawValue }
@@ -357,10 +359,14 @@ struct LayoutEditor: View {
     @Bindable var model: AppModel
     @ViewState private var search = ""
     @ViewState private var showAppLibrary = false
+    @ViewState private var showAutomaticRestore = false
     private var index: Int { model.selectedLayout }
     private var layout: LayoutPreset { model.layouts[index] }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            Picker("Layout task", selection: $model.layoutMode) {
+                ForEach(LayoutPageMode.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 320)
             Card {
                 HStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 9) {
@@ -374,19 +380,47 @@ struct LayoutEditor: View {
                     Spacer(minLength: 0)
                     DisplayMap(displays: model.displays, selected: $model.targetDisplay).frame(width: 165, height: 76)
                 }.padding(17)
-                Divider()
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Start with what’s already open").font(.system(size: 13, weight: .medium))
-                        Text("Detect this display’s windows and their arrangement.").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            if model.layoutMode == .singleWindow { singleWindowEditor } else { savedLayoutEditor }
+        }
+        .onAppear { model.refreshSingleWindows() }
+        .onChange(of: model.targetDisplay) { _, _ in if model.layoutMode == .singleWindow { model.refreshSingleWindows() } }
+        .onChange(of: model.layoutMode) { _, newMode in
+            if newMode == .singleWindow { model.refreshSingleWindows() } else { model.selectLayout() }
+        }
+    }
+    private var singleWindowEditor: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Give one window room to breathe on this desktop. The gap follows the usable screen area, below the menu bar and above the Dock.")
+                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Card {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        SectionCaption(text: "Window")
+                        Spacer()
+                        Button("Refresh windows") { model.refreshSingleWindows() }.buttonStyle(QuietButtonStyle())
                     }
-                    Spacer()
+                    Picker("Choose window", selection: $model.selectedWindow) {
+                        Text(model.singleWindowChoices.isEmpty ? "No adjustable windows found" : "Choose a window").tag(Optional<WindowReference>.none)
+                        ForEach(model.singleWindowChoices) { choice in Text(choice.name).tag(Optional(choice.id)) }
+                    }.frame(maxWidth: 400)
+                    HStack(spacing: 12) {
+                        Text("Edge gap").font(.system(size: 12))
+                        Slider(value: $model.singleWindowGap, in: 8...48, step: 2).frame(maxWidth: 240).accessibilityLabel("Edge gap")
+                        Text("\(Int(model.singleWindowGap)) pt").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
+                    }
+                    SingleWindowPreview(gap: model.singleWindowGap).frame(height: 180)
+                }.padding(18)
+            }
+            Text("Only the chosen window moves. Full-screen, minimized and hidden windows are excluded. Use Undo to restore its previous size and position.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    private var savedLayoutEditor: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Card {
+                SettingRow(title: "Start with current windows", note: "Detect this display’s windows and their arrangement.") {
                     Button("Use current windows") { model.detectLayout() }.buttonStyle(QuietButtonStyle())
-                }.padding(17)
-                Divider()
-                SettingRow(title: "Restore when display reconnects", note: "Return this layout after docking, while tools are active. One automatic layout per display.") {
-                    Toggle("Restore when display reconnects", isOn: Binding(get: { layout.restoreOnReconnect == true }, set: { model.setRestoreOnReconnect($0) }))
-                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
             }
             HStack(spacing: 12) {
@@ -462,6 +496,12 @@ struct LayoutEditor: View {
                     HStack { Button("Open assigned apps") { model.openLayoutApps() }.buttonStyle(QuietButtonStyle()); Spacer() }
                 }.padding(.top, 12)
             }.font(.system(size: 12))
+            DisclosureGroup("Automatic restore", isExpanded: $showAutomaticRestore) {
+                SettingRow(title: "Restore when display reconnects", note: "Return this layout after docking, while tools are active. One automatic layout per display.") {
+                    Toggle("Restore when display reconnects", isOn: Binding(get: { layout.restoreOnReconnect == true }, set: { model.setRestoreOnReconnect($0) }))
+                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }
+            }.font(.system(size: 12))
             Text("Move & align brings assigned windows from visible desktops to this display’s current Space. Hidden, minimized and full-screen windows are excluded. App minimum sizes still apply. Saved automatically.").font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.onChange(of: model.selectedLayout) { _, _ in model.selectLayout() }
     }
@@ -472,7 +512,12 @@ struct LayoutActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
-                Button("Move & align") { model.applyLayout() }.buttonStyle(.borderedProminent).controlSize(.large)
+                if model.layoutMode == .singleWindow {
+                    Button("Apply gap") { model.applySingleWindowGap() }.buttonStyle(.borderedProminent).controlSize(.large)
+                        .disabled(model.selectedWindow == nil)
+                } else {
+                    Button("Move & align") { model.applyLayout() }.buttonStyle(.borderedProminent).controlSize(.large)
+                }
                 Button("Undo") { model.undoLayout() }.buttonStyle(QuietButtonStyle()).disabled(!model.canUndoLayout)
                 Spacer()
                 Text(model.targetName).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
@@ -480,6 +525,31 @@ struct LayoutActions: View {
             Text(model.layoutMessage).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 32).padding(.vertical, 15).background(Design.canvas)
             .overlay(alignment: .top) { Rectangle().fill(Design.line).frame(height: 1) }
+    }
+}
+
+struct SingleWindowPreview: View {
+    let gap: Double
+    var body: some View {
+        GeometryReader { geometry in
+            let area = CGRect(origin: .zero, size: geometry.size)
+            let inset = min(CGFloat(gap) * 2, min(area.width, area.height) / 4)
+            ZStack {
+                RoundedRectangle(cornerRadius: 10).fill(Design.canvas)
+                RoundedRectangle(cornerRadius: 10).strokeBorder(Design.line)
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Design.accent.opacity(0.14))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Design.accent.opacity(0.7)))
+                    .overlay(alignment: .topLeading) {
+                        HStack(spacing: 4) {
+                            Circle().fill(Color.red.opacity(0.6))
+                            Circle().fill(Color.yellow.opacity(0.6))
+                            Circle().fill(Color.green.opacity(0.6))
+                        }.frame(width: 28, height: 7).padding(9)
+                    }
+                    .padding(inset)
+            }
+        }.accessibilityLabel("Window preview with a \(Int(gap)) point gap around the usable display")
     }
 }
 

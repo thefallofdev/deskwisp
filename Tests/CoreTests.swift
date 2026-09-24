@@ -132,6 +132,15 @@ func smoothWheelConservesDistance(at interval: Double) {
     }
 }
 
+@Test func singleWindowGapRespectsUsableDisplayAndRejectsImpossibleSizes() {
+    let visible = CGRect(x: -1920, y: 60, width: 1920, height: 1020)
+    let frame = SingleWindowGeometry.frame(in: visible, gap: 20)
+    #expect(frame == CGRect(x: -1900, y: 80, width: 1880, height: 980))
+    #expect(SingleWindowGeometry.frame(in: visible, gap: -1) == nil)
+    #expect(SingleWindowGeometry.frame(in: visible, gap: .nan) == nil)
+    #expect(SingleWindowGeometry.frame(in: CGRect(x: 0, y: 0, width: 120, height: 100), gap: 20) == nil)
+}
+
 @Test(arguments: LayoutStyle.allCases) func everyLayoutHasNonOverlappingSlots(style: LayoutStyle) {
     let display = CGRect(x: 0, y: 0, width: 1440, height: 860)
     for count in 2...6 {

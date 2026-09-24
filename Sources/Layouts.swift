@@ -71,6 +71,14 @@ struct LayoutPreset: Codable, Identifiable, Equatable {
     var apps: [String?] = ["/System/Applications/Utilities/Terminal.app", "/System/Applications/Calendar.app", "/System/Applications/Notes.app"]
 }
 
+enum SingleWindowGeometry {
+    static func frame(in visibleFrame: CGRect, gap: CGFloat) -> CGRect? {
+        guard gap.isFinite, gap >= 0, visibleFrame.width > gap * 2 + 100,
+              visibleFrame.height > gap * 2 + 80 else { return nil }
+        return visibleFrame.insetBy(dx: gap, dy: gap)
+    }
+}
+
 struct LayoutMatch {
     let style: LayoutStyle
     let split: Double
@@ -152,6 +160,11 @@ struct DisplayChoice: Identifiable, Equatable {
             Self(id: identifier(for: screen), number: i + 1, name: screen.localizedName, frame: screen.frame, visibleFrame: screen.visibleFrame)
         }
     }
+}
+
+struct SingleWindowChoice: Identifiable {
+    let id: WindowReference
+    let name: String
 }
 
 @MainActor final class WindowArranger {
@@ -262,6 +275,28 @@ struct DisplayChoice: Identifiable, Equatable {
             if let actual = frame(of: window.element), abs(actual.width - target.width) > 6 || abs(actual.height - target.height) > 6 || abs(actual.minX - target.minX) > 6 || abs(actual.minY - target.minY) > 6 { constrained = true }
         }
         return ApplyResult(message: constrained ? "Windows moved to \(screen.localizedName). An app’s minimum size or position constraint prevents exact spacing. Undo is available." : "\(selected.count) windows moved and aligned on \(screen.localizedName).", windows: selected, attemptedMove: true)
+    }
+    func insetWindow(_ reference: WindowReference, on screen: NSScreen, gap: CGFloat) -> String {
+        guard AXIsProcessTrusted() else { return "Enable Device Control access before arranging windows." }
+        guard let destination = SingleWindowGeometry.frame(in: screen.visibleFrame, gap: gap) else {
+            return "This display is too small for that gap. Choose a smaller gap."
+        }
+        guard let window = scan(screen: screen, exposedOnly: false).first(where: { $0.reference == reference }) else {
+            return "That window is no longer on this display’s current desktop. Refresh the window list."
+        }
+        let original = Original(window: window.element, reference: reference, frame: flip(window.frame))
+        let target = flip(destination)
+        guard set(window.element, frame: target) else {
+            _ = set(window.element, frame: original.frame)
+            return "This app refused the new size or position. Its previous frame was restored where possible."
+        }
+        originals = [original]
+        if let actual = frame(of: window.element),
+           abs(actual.width - target.width) > 6 || abs(actual.height - target.height) > 6 ||
+           abs(actual.minX - target.minX) > 6 || abs(actual.minY - target.minY) > 6 {
+            return "Window adjusted, but the app’s size or position limits prevent exact spacing. Undo is available."
+        }
+        return "Window inset by \(Int(gap)) pt on \(screen.localizedName). Undo is available."
     }
     func undo() -> String {
         guard !originals.isEmpty else { return "No layout to undo yet." }
