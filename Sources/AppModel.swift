@@ -225,7 +225,9 @@ import Observation
     func openPrivacy() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension")!)
+        // macOS 27 renamed this pane, but kept the Accessibility privacy anchor.
+        let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")!
+        NSWorkspace.shared.open(url)
     }
     func loadApplications() {
         var urls: [URL] = []

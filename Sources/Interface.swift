@@ -273,15 +273,15 @@ struct RootView: View {
     }
     private var accessCard: some View {
         Card {
-            SettingRow(title: "Allow control of your Mac", note: "Enable DeskWisp in Privacy & Security → Device Control and Data Access.") {
-                Button("Open Settings") { model.openPrivacy() }.buttonStyle(QuietButtonStyle())
+            SettingRow(title: "Allow control of your Mac", note: "Open Device Control and Data Access, then use Add to choose DeskWisp.app.") {
+                Button("Open Device Control") { model.openPrivacy() }.buttonStyle(QuietButtonStyle())
             }
         }
     }
     private var generalPage: some View {
         VStack(alignment: .leading, spacing: 20) {
             Card {
-                SettingRow(title: "Device Control access", note: model.trusted ? "Ready for mouse controls and window layouts." : "Required for mouse controls and window layouts.") { Button(model.trusted ? "Manage access" : "Enable access") { model.openPrivacy() }.buttonStyle(QuietButtonStyle()) }
+                SettingRow(title: "Device Control access", note: model.trusted ? "Ready for mouse controls and window layouts." : "Use Add in System Settings to choose DeskWisp.app.") { Button("Open Device Control") { model.openPrivacy() }.buttonStyle(QuietButtonStyle()) }
                 Divider().padding(.horizontal, 18)
                 SettingRow(title: "Input controller", note: model.conflicts.isEmpty ? "No competing controller detected." : "Running: " + model.conflicts.joined(separator: ", ")) { Image(systemName: model.conflicts.isEmpty ? "checkmark.circle" : "pause.circle").foregroundStyle(.secondary) }
             }
