@@ -17,6 +17,7 @@ import QuartzCore
     private var screenshotKeys: Set<Int64> = []
     private var scroll = ScrollIntegrator()
     private var scrollLink: CADisplayLink?
+    private var scrollFallback: Timer?
     private var accelerationX = WheelAcceleration()
     private var accelerationY = WheelAcceleration()
     private var anchorPoint = CGPoint.zero
@@ -164,16 +165,10 @@ import QuartzCore
         }
         let now = ProcessInfo.processInfo.systemUptime
         let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
-        if scrollStarted && (!targetBounds.contains(event.location) || hypot(event.location.x - anchorPoint.x, event.location.y - anchorPoint.y) > 100 || scrollFlags != event.flags || pid != scrollPID) { cancelScroll() }
+        if scrollStarted && ((!targetBounds.isNull && !targetBounds.contains(event.location)) || hypot(event.location.x - anchorPoint.x, event.location.y - anchorPoint.y) > 100 || scrollFlags != event.flags || pid != scrollPID) { cancelScroll() }
         if scrollLink == nil {
             anchorPoint = event.location
-            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-            targetBounds = windows.compactMap { info -> CGRect? in
-                guard (info[kCGWindowLayer as String] as? Int) == 0,
-                      let bounds = info[kCGWindowBounds as String] as? [String: Any],
-                      let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.contains(event.location) else { return nil }
-                return rect
-            }.first ?? CGRect(x: event.location.x - 100, y: event.location.y - 100, width: 200, height: 200)
+            targetBounds = .null
         }
         scrollPoint = event.location; scrollFlags = event.flags; scrollPID = pid
         func sign(_ line: CGEventField, _ point: CGEventField) -> Double {
@@ -183,20 +178,39 @@ import QuartzCore
         let x = accelerationX.distance(sign: sign(.scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis2), time: now, speed: preferences.scrollSpeed) * (preferences.reverseHorizontal ? -1 : 1)
         let y = accelerationY.distance(sign: sign(.scrollWheelEventDeltaAxis1, .scrollWheelEventPointDeltaAxis1), time: now, speed: preferences.scrollSpeed) * (preferences.reverseVertical ? -1 : 1)
         scroll.add(x: x, y: y); lastWheel = now
-        if scrollLink == nil {
-            // The first response is immediate; following frames use the destination display clock.
-            tickScroll(seconds: 1.0 / 120)
+        // An incoming notch must still move if the display clock has stalled.
+        if scrollLink == nil || now - lastTick >= 1.0 / 60 {
+            tickScroll(seconds: scrollLink == nil ? 1.0 / 120 : min(0.05, now - lastTick))
             lastTick = now
+        }
+        if scrollLink == nil {
             let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
             guard let screen else { cancelScroll(); return false }
             let link = screen.displayLink(target: self, selector: #selector(advanceScroll))
             scrollLink = link; link.add(to: .main, forMode: .common)
+            let fallback = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if ProcessInfo.processInfo.systemUptime - self.lastTick >= 1.0 / 30 { self.advanceScroll() }
+                }
+            }
+            scrollFallback = fallback
+            RunLoop.main.add(fallback, forMode: .common)
         }
         return true
     }
 
     @objc private func advanceScroll() {
         let now = ProcessInfo.processInfo.systemUptime
+        if targetBounds.isNull {
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            targetBounds = windows.compactMap { info -> CGRect? in
+                guard (info[kCGWindowLayer as String] as? Int) == 0,
+                      let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                      let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary), rect.contains(anchorPoint) else { return nil }
+                return rect
+            }.first ?? CGRect(x: anchorPoint.x - 100, y: anchorPoint.y - 100, width: 200, height: 200)
+        }
         guard let point = CGEvent(source: nil)?.location,
               targetBounds.contains(point),
               hypot(point.x - anchorPoint.x, point.y - anchorPoint.y) <= 100,
@@ -224,6 +238,8 @@ import QuartzCore
     func cancelScroll() {
         if scrollStarted { postScroll(x: 0, y: 0, phase: 4) }
         scrollLink?.invalidate(); scrollLink = nil; accelerationX.reset(); accelerationY.reset(); scroll.reset(); scrollStarted = false
+        scrollFallback?.invalidate(); scrollFallback = nil
+        targetBounds = .null
         residualX = 0; residualY = 0
     }
 }
