@@ -24,6 +24,7 @@ The design applies principles from Emil Kowalski's public skill collection to a 
 - Window layouts open with four visual tiling families, an explicit display, capacity, proportions and spacing. Focus modes and automatic overflow controls follow; advanced appearance, exclusions and shortcuts live in disclosures. Setups is the only other segment; it captures and restores the current tiled desk.
 - Slot contents adapt to compact rows; the preview responds directly to spacing and arrangement changes.
 - The sidebar gives access to real modules only. General settings explain the actual permissions and current input conflicts.
+- Menu-bar panels measure content before opening on the icon’s monitor, use a stable viewport and keep the header reachable when extra rows require scrolling. Transient app menus retain native focus; routine window scans never raise an unchanged document.
 - The status line describes current state without storing what the user types or which document they read.
 - Routine changes save locally immediately. Tile now is a one-shot action with Undo. Automatic tiling requires an explicit opt-in and active tools; Pause and Undo cancel queued work.
 

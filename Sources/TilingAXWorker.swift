@@ -1,6 +1,68 @@
 import Cocoa
 import ApplicationServices
 
+struct TilingMembershipSnapshot: Equatable {
+    var windows: [WindowReference: String] = [:]
+    var workAreas: [String: CGRect] = [:]
+}
+
+struct TilingMembershipTracker {
+    private(set) var snapshot: TilingMembershipSnapshot?
+    func needsReflow(_ observed: TilingMembershipSnapshot) -> Bool { snapshot != observed }
+    mutating func commit(_ reconciled: TilingMembershipSnapshot, displays: Set<String>) {
+        var committed = snapshot ?? TilingMembershipSnapshot()
+        let connected = Set(reconciled.workAreas.keys)
+        committed.windows = committed.windows.filter { connected.contains($0.value) && !displays.contains($0.value) }
+        committed.workAreas = committed.workAreas.filter { connected.contains($0.key) && !displays.contains($0.key) }
+        for (reference, display) in reconciled.windows where displays.contains(display) { committed.windows[reference] = display }
+        for (display, frame) in reconciled.workAreas where displays.contains(display) { committed.workAreas[display] = frame }
+        snapshot = committed
+    }
+    mutating func reset() { snapshot = nil }
+}
+
+enum TilingWindowEventPolicy {
+    // Unknown creation metadata gets a read-only membership check. A menu,
+    // dialog, sheet or panel with a known role never becomes a document tile.
+    static func standardWindow(role: String?, subrole: String?) -> Bool? {
+        guard let role else { return nil }
+        guard role == kAXWindowRole else { return false }
+        guard let subrole else { return nil }
+        return subrole == kAXStandardWindowSubrole
+    }
+    static func inspectCreation(isStandard: Bool?) -> Bool { isStandard != false }
+    static func acceptGeometryReply(captured: CGRect, current: CGRect?, busy: Bool) -> Bool {
+        !busy && current == captured
+    }
+}
+
+enum TilingReflowScheduling: Equatable {
+    case ignore, afterCurrentPass, dispatch
+    static func forced(running: Bool, applyingSetup: Bool, busy: Bool, alreadyQueued: Bool) -> Self {
+        guard running, !applyingSetup else { return .ignore }
+        if busy { return .afterCurrentPass }
+        return alreadyQueued ? .ignore : .dispatch
+    }
+}
+
+enum TilingStackPresentation {
+    static func recording(_ reference: WindowReference, in previous: [[WindowReference]]) -> [[WindowReference]] {
+        var stacks = previous
+        guard let tile = stacks.firstIndex(where: { $0.contains(reference) }), let index = stacks[tile].firstIndex(of: reference) else { return stacks }
+        stacks[tile].remove(at: index)
+        stacks[tile].insert(reference, at: 0)
+        return stacks
+    }
+    static func frontsToRaise(previous: [[WindowReference]], next: [[WindowReference]]) -> [WindowReference] {
+        next.compactMap { stack in
+            guard let front = stack.first else { return nil }
+            guard let prior = previous.first(where: { $0.contains(front) }) else { return stack.count > 1 ? front : nil }
+            if prior.first != front { return front }
+            return stack.count > 1 && !Set(stack).isSubset(of: Set(prior)) ? front : nil
+        }
+    }
+}
+
 // Cancellation is checked between cross-process messages and before every
 // frame write. Its only shared mutable value is protected by this lock.
 final class TilingCancellationToken: @unchecked Sendable {
@@ -128,9 +190,9 @@ final class TilingAXWorker: @unchecked Sendable {
                     for window in windows {
                         AXUIElementSetMessagingTimeout(window, 0.15)
                         guard let reference = Self.reference(for: window), reference.pid == app.pid, visible.contains(reference),
+                              Self.standardWindow(window) == true,
                               (Self.attribute(window, "AXFullScreen") as? Bool) != true,
                               (Self.attribute(window, kAXMinimizedAttribute) as? Bool) != true,
-                              (Self.attribute(window, kAXSubroleAttribute) as? String) == kAXStandardWindowSubrole,
                               let frame = Self.frame(of: window), frame.width > 100, frame.height > 80 else { continue }
                         var resizable = DarwinBoolean(false), movable = DarwinBoolean(false)
                         guard AXUIElementIsAttributeSettable(window, kAXSizeAttribute as CFString, &resizable) == .success,
@@ -199,8 +261,29 @@ final class TilingAXWorker: @unchecked Sendable {
                 }
                 let window = value as! AXUIElement
                 AXUIElementSetMessagingTimeout(window, 0.15)
+                guard Self.standardWindow(window) == true else { continuation.resume(returning: nil); return }
                 let reference = Self.reference(for: window)
                 continuation.resume(returning: reference.flatMap { Self.visibleReferences().contains($0) ? $0 : nil })
+            }
+        }
+    }
+
+    func topmostReference(at point: CGPoint, ownPID: pid_t, interactiveOwnWindows: Set<UInt32>) async -> WindowReference? {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+                let top = info.first { item in
+                    guard let pid = item[kCGWindowOwnerPID as String] as? NSNumber,
+                          let id = item[kCGWindowNumber as String] as? NSNumber,
+                          pid.int32Value != ownPID || interactiveOwnWindows.contains(id.uint32Value),
+                          (item[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
+                          let bounds = item[kCGWindowBounds as String] as? [String: Any],
+                          let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+                    return frame.contains(point)
+                }
+                guard let top, let id = top[kCGWindowNumber as String] as? NSNumber,
+                      let pid = top[kCGWindowOwnerPID as String] as? NSNumber else { continuation.resume(returning: nil); return }
+                continuation.resume(returning: WindowReference(id: id.uint32Value, pid: pid.int32Value))
             }
         }
     }
@@ -344,6 +427,10 @@ final class TilingAXWorker: @unchecked Sendable {
     private static func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
+    }
+    private static func standardWindow(_ element: AXUIElement) -> Bool? {
+        TilingWindowEventPolicy.standardWindow(role: attribute(element, kAXRoleAttribute) as? String,
+                                               subrole: attribute(element, kAXSubroleAttribute) as? String)
     }
     private static func reference(for element: AXUIElement) -> WindowReference? {
         var pid: pid_t = 0, id: CGWindowID = 0
@@ -603,6 +690,11 @@ extension WindowArranger {
     func focusedReferenceForTiling() async -> WindowReference? {
         guard let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
         return await tilingWorker.focusedReference(pid: app.processIdentifier)
+    }
+    func topmostReferenceForTiling(at point: CGPoint) async -> WindowReference? {
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let interactive = Set(NSApp.windows.filter { $0.isVisible && !$0.ignoresMouseEvents && $0.windowNumber > 0 }.map { UInt32($0.windowNumber) })
+        return await tilingWorker.topmostReference(at: CGPoint(x: point.x, y: top - point.y), ownPID: ProcessInfo.processInfo.processIdentifier, interactiveOwnWindows: interactive)
     }
     func raiseForTiling(_ window: Window, activate: Bool = true, token: TilingCancellationToken? = nil) async {
         guard token?.isCancelled != true else { return }

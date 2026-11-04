@@ -606,8 +606,24 @@ private struct TilingSetupRow: View {
     }
 }
 
+// A bounded viewport keeps the header reachable when conditional rows arrive
+// after the first window scan, or when the menu opens on a shorter display.
+struct TilingPopoverViewport<Content: View>: View {
+    let size: CGSize
+    @ViewBuilder var content: Content
+    var body: some View {
+        ScrollView(.vertical) {
+            content.fixedSize(horizontal: false, vertical: true)
+        }
+        .defaultScrollAnchor(.top)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: size.width, height: size.height, alignment: .top)
+    }
+}
+
 struct TilingMenuView: View {
     @Bindable var model: AppModel
+    var width: CGFloat = 340
     var onOpen: () -> Void
     private var controller: TilingController { model.tiling }
     private var settings: TilingScreenSettings { controller.settings(for: model.targetDisplay) }
@@ -637,7 +653,7 @@ struct TilingMenuView: View {
                 Button { controller.tileNow(displayID: model.targetDisplay) } label: { Label("Retile", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
                 Button { controller.preferences.highlight = controller.preferences.highlight == .none ? .active : .none } label: { Label("Borders", systemImage: "rectangle.dashed").frame(maxWidth: .infinity) }
                 Button { controller.preferences.focusFollowsMouse.toggle() } label: { Label("Hover", systemImage: "cursorarrow").frame(maxWidth: .infinity) }
-            }.font(.system(size: 11)).buttonStyle(QuietButtonStyle())
+            }.font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.85).buttonStyle(QuietButtonStyle())
             TilingQuickActions(controller: controller, compact: true)
             if let path = controller.activeAppPath {
                 HStack(spacing: 8) {
@@ -662,7 +678,7 @@ struct TilingMenuView: View {
                 Spacer()
                 Button(model.active ? "Pause tools" : "Start tools") { model.toggleActive() }.buttonStyle(.plain)
             }.font(.system(size: 11)).foregroundStyle(.secondary)
-        }.padding(17).frame(width: 340).background(.regularMaterial).tint(Design.accent)
+        }.padding(17).frame(maxWidth: width).background(.regularMaterial).tint(Design.accent)
     }
     private func binding<Value>(_ key: WritableKeyPath<TilingScreenSettings, Value>) -> Binding<Value> {
         Binding(get: { controller.settings(for: model.targetDisplay)[keyPath: key] }, set: {

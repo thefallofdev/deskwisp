@@ -290,7 +290,8 @@ struct RootView: View {
             setupNote
             SectionCaption(text: "Made to stay out of your way")
             Text("Settings live on this Mac. No account, analytics, or cloud service. Close this window and your tools remain in the menu bar.").font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(4)
-            Text("DeskWisp · Development preview 0.6").font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
+            Text("DeskWisp · Development preview \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6.2")")
+                .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
         }
     }
 }

@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6.1, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6.2, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -25,9 +25,13 @@ The default **Tiling** page and menu-bar popover follow Shoji’s four-layout wo
 
 **Tile now** arranges the current visible windows once. For ongoing arrangement, turn on **Automatic tiling** and start DeskWisp’s tools. New windows get a tile; when full, they stack in the active tile or float according to your overflow choice. Closing or minimizing a window lets the remaining windows reflow. Explicit Pause and Undo cancel queued moves. App launch remains paused and never moves windows by itself.
 
+Browser profile menus, extension popups, dialogs and sheets keep their native focus. Automatic reflow reacts to changes in eligible document windows; temporary popups and unchanged window scans do not raise the document window beneath them.
+
 The window list lets you activate a stack member, make it primary, float a window, move it to the next display or exclude its app. Command-drag swaps windows; Command–Option-drag joins a stack. Text selection and ordinary app gestures never count as a window drag. A same-display titlebar drag returns to its tile; changing the primary split takes effect on release. Main-window size shortcuts and shared minimum-size fitting handle further adjustments.
 
 **Focus** enlarges the active window. **No peek** dims other windows, with adjustable dim/blur. **Clean Space** adds a plain backdrop to the active display. **Tab View** switches between visible windows grouped by display. These are convenience presentation tools, not a verified screen-sharing privacy barrier.
+
+The menu-bar panel measures its size before opening and follows the monitor containing its icon. Its header stays reachable on short displays, with extra controls available by scrolling.
 
 Appearance controls include active/all borders or glow, color and thickness, hover actions, optional hover focus, and space reserved along a display edge. Learned application minimum sizes can be reviewed and forgotten. Windows that refuse a tile remain floating after the attempted transaction is rolled back.
 

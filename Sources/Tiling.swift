@@ -172,7 +172,7 @@ enum TilingGeometry {
         let area = workArea(in: frame, settings: settings)
         guard area.width > 0, area.height > 0 else { return [] }
         let count = min(count, min(settings.capacity, maxCapacity(in: frame, layout: settings.layout)))
-        let gap = min(settings.gap, min(area.width, area.height) / CGFloat(count + 1) / 2)
+        let gap = min(CGFloat(settings.gap), min(area.width, area.height) / CGFloat(count + 1) / CGFloat(2))
         let inset = area.insetBy(dx: gap, dy: gap)
         guard count > 1 else { return [inset] }
         let portrait = frame.height > frame.width

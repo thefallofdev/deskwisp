@@ -31,7 +31,9 @@ import SwiftUI
             (.screenshots, "05-screenshots", nil),
             (.layouts, "06-window-setups", .setups),
             (.layouts, "09-tiling-menu", nil),
-            (.layouts, "10-layout-shortcuts", nil)
+            (.layouts, "10-layout-shortcuts", nil),
+            (.layouts, "11-menu-first-open", nil),
+            (.layouts, "12-menu-short-screen", nil)
         ]
         for dark in [true, false] {
             let theme = dark ? "dark" : "light"
@@ -45,18 +47,24 @@ import SwiftUI
                 case .screenshots: 1000
                 default: 760
                 }
+                let model = AppModel()
+                if let layoutMode { model.layoutMode = layoutMode }
                 let size: CGSize
                 switch name {
                 case "09-tiling-menu": size = CGSize(width: 340, height: 650)
                 case "10-layout-shortcuts": size = CGSize(width: 680, height: 1040)
+                case "11-menu-first-open", "12-menu-short-screen":
+                    size = popoverSize(model: model, shortScreen: name == "12-menu-short-screen")
                 default: size = CGSize(width: name.hasSuffix("compact") ? 940 : 1060, height: height)
                 }
-                let model = AppModel()
-                if let layoutMode { model.layoutMode = layoutMode }
                 let content: AnyView
                 switch name {
                 case "09-tiling-menu": content = AnyView(TilingMenuView(model: model, onOpen: {}).frame(width: size.width, height: size.height, alignment: .top).background(Design.canvas))
                 case "10-layout-shortcuts": content = AnyView(ScrollView { TilingShortcutGuide(controller: model.tiling).padding(22) }.frame(width: size.width, height: size.height).background(Design.canvas))
+                case "11-menu-first-open", "12-menu-short-screen":
+                    content = AnyView(TilingPopoverViewport(size: size) {
+                        TilingMenuView(model: model, width: size.width, onOpen: {})
+                    })
                 default: content = AnyView(RootView(model: model, initialPage: page))
                 }
                 let view = content
@@ -93,6 +101,19 @@ import SwiftUI
                 window.close()
             }
         }
+    }
+    // Measure the first layout before it receives a window, just as the status
+    // item does. The short display uses negative coordinates to cover a monitor
+    // positioned below the main display without interacting with a real desktop.
+    private static func popoverSize(model: AppModel, shortScreen: Bool) -> CGSize {
+        let visible = shortScreen ? CGRect(x: -1280, y: -1048, width: 1280, height: 543)
+                                  : CGRect(x: 0, y: 40, width: 1512, height: 917)
+        let anchor = CGRect(x: visible.maxX - 100, y: visible.maxY, width: 24, height: 25)
+        let proposal = TilingPopoverGeometry.contentSize(fitting: TilingPopoverGeometry.maximumSize, below: anchor, in: visible)
+        let host = NSHostingController(rootView: TilingMenuView(model: model, width: proposal.width, onOpen: {}))
+        host.sizingOptions = []
+        let desired = host.sizeThatFits(in: CGSize(width: proposal.width, height: .greatestFiniteMagnitude))
+        return TilingPopoverGeometry.contentSize(fitting: desired, below: anchor, in: visible)
     }
     enum ExportError: Error { case usage, bitmap }
 }

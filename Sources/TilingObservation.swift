@@ -190,7 +190,16 @@ private final class TilingObservationWorker: @unchecked Sendable {
         for element in current {
             guard !isStopping else { return }
             AXUIElementSetMessagingTimeout(element, 0.05)
-            guard let reference = reference(for: element) else { continue }
+            let standard = standardWindow(element)
+            guard let reference = reference(for: element) ?? windows.first(where: { CFEqual($0.value, element) })?.key else { continue }
+            if standard == nil {
+                // A transient read failure cannot erase a known document's
+                // destroy/minimize registrations while it is still present.
+                if windows[reference] != nil { live.insert(reference) }
+                continue
+            }
+            guard standard == true else { continue }
+            let discovered = windows[reference] == nil
             live.insert(reference)
             windows[reference] = element
             let registered = registrations[reference] ?? []
@@ -201,6 +210,10 @@ private final class TilingObservationWorker: @unchecked Sendable {
                 let result = AXObserverAddNotification(observation.observer, element, name as CFString, context)
                 if result == .success || result == .notificationAlreadyRegistered { registrations[reference, default: []].insert(name) }
             }
+            // A creation callback can precede readable role/ID metadata. This
+            // later window-list snapshot recovers that document once, without
+            // treating unknown metadata itself as an instruction to arrange.
+            if discovered { deliver(reference, kAXWindowCreatedNotification) }
         }
         for reference in windows.keys.filter({ $0.pid == app.pid && !live.contains($0) }) {
             windows.removeValue(forKey: reference)
@@ -216,9 +229,18 @@ private final class TilingObservationWorker: @unchecked Sendable {
               windowIDForAX(element, &id) == .success, id != 0 else { return nil }
         return WindowReference(id: id, pid: pid)
     }
+    private func standardWindow(_ element: AXUIElement) -> Bool? {
+        func string(_ key: String) -> String? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+            return value as? String
+        }
+        return TilingWindowEventPolicy.standardWindow(role: string(kAXRoleAttribute), subrole: string(kAXSubroleAttribute))
+    }
 
     private func received(_ element: AXUIElement, name: String) {
         guard !isStopping else { return }
+        if name == kAXWindowCreatedNotification, !TilingWindowEventPolicy.inspectCreation(isStandard: standardWindow(element)) { return }
         let reference: WindowReference?
         if name == kAXFocusedWindowChangedNotification {
             var pid: pid_t = 0
@@ -227,12 +249,17 @@ private final class TilingObservationWorker: @unchecked Sendable {
                let application = applications[pid]?.application,
                AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &value) == .success,
                let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
-                reference = self.reference(for: value as! AXUIElement)
+                let window = value as! AXUIElement
+                AXUIElementSetMessagingTimeout(window, 0.05)
+                guard standardWindow(window) == true else { return }
+                reference = self.reference(for: window)
             } else { reference = nil }
         } else {
             reference = self.reference(for: element) ?? windows.first(where: { CFEqual($0.value, element) })?.key
         }
         if name == kAXUIElementDestroyedNotification, let reference {
+            // A window-list refresh may prune this cache before its queued
+            // destroy callback. Cleanup must not suppress the membership read.
             windows.removeValue(forKey: reference)
             registrations.removeValue(forKey: reference)
             attempts.removeValue(forKey: reference)

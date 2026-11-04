@@ -25,7 +25,7 @@ From the repository root on a Mac with the Swift command-line tools and a logged
 ./Tools/capture-showcase.sh .build/showcase/review
 ```
 
-The current exporter produces 18 PNGs in the chosen directory: nine states in light and dark. In addition to the states above, it renders the shortcut editor for visual QA. Current full-window exports use 1060 pt width, compact exports use 940 pt, and menu exports use 340 pt. Review the refreshed images before copying selected files here; the unrelated module images above have been preserved at their original dimensions.
+The current exporter produces 22 PNGs in the chosen directory: eleven states in light and dark. In addition to the states above, it renders the shortcut editor and measured first-open and short-screen menu viewports for visual QA. The latter simulate display geometry and do not certify live menu-bar anchoring. Current full-window exports use 1060 pt width, compact exports use 940 pt, and menu exports use 340 pt. Review the refreshed images before copying selected files here; the unrelated module images above have been preserved at their original dimensions.
 
 An optional `DESKWISP_SHOWCASE_FILTER` environment variable selects a filename fragment, such as `01-window-layouts` or `09-tiling-menu`. With no output argument, the script writes directly to this directory.
 

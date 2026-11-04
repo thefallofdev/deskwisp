@@ -70,6 +70,10 @@ struct TilingLearnedSize: Identifiable {
     @ObservationIgnored private var reflowQueued = false
     @ObservationIgnored private var pendingReflow = false
     @ObservationIgnored private var pendingDisplay: String?
+    @ObservationIgnored private var checkingMembership = false
+    @ObservationIgnored private var pendingMembershipCheck = false
+    @ObservationIgnored private var membership = TilingMembershipTracker()
+    @ObservationIgnored private var presentedStacks: [String: [[WindowReference]]] = [:]
     @ObservationIgnored private var contextToken = TilingCancellationToken()
     @ObservationIgnored private var observation: TilingObservation?
     @ObservationIgnored private var workspaceObservers: [NSObjectProtocol] = []
@@ -156,7 +160,7 @@ struct TilingLearnedSize: Identifiable {
         for pid in hidden { NSRunningApplication(processIdentifier: pid)?.unhide() }
         Task { status = await arranger.undoForTiling(); undoAvailable = arranger.canUndo; expectedFrames.removeAll(); onUndo?(status); onChange?() }
     }
-    private func cancelInFlight() { contextToken.cancel(); contextToken = TilingCancellationToken(); pendingReflow = false; pendingDisplay = nil }
+    private func cancelInFlight() { contextToken.cancel(); contextToken = TilingCancellationToken(); pendingReflow = false; pendingDisplay = nil; pendingMembershipCheck = false }
 
     private var stageManagerActive: Bool { UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") == true }
     private func updateRunning() {
@@ -194,21 +198,61 @@ struct TilingLearnedSize: Identifiable {
         let windows = await arranger.scanForTiling()
         let focused = await arranger.focusedReferenceForTiling()
         guard !token.isCancelled else { return }
+        guard !busy else { if running { pendingMembershipCheck = true }; return }
         currentWindows = windows
         updateActiveWindow(reference: focused); publishChoices()
         publishLearnedSizes()
         updateOverlays()
+        // A focus refresh can discover a new document before AXWindowCreated
+        // arrives. Record it and request the same real membership change here.
+        if running && !applyingSetup && membership.needsReflow(membershipSnapshot(windows)) { tileNow() }
     }
     private func displayID(for window: WindowArranger.Window) -> String? {
         DisplayChoice.current().first { LayoutDetection.belongs(window.frame, to: $0.frame, allScreens: NSScreen.screens.map(\.frame)) }?.id
     }
     private func updateActiveWindow(reference: WindowReference?) {
-        if let reference, reference != focusedReference {
-            previousReference = focusedReference; focusedReference = reference
-            if let focusOriginal, focusOriginal.0 != reference { exitFocus() }
+        if let reference, currentWindows.contains(where: { $0.reference == reference }) {
+            if reference != focusedReference {
+                previousReference = focusedReference; focusedReference = reference
+                if let focusOriginal, focusOriginal.0 != reference { exitFocus() }
+            }
+            recordPresentation(reference)
         }
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             activeAppPath = app.bundleURL?.path; activeAppName = app.localizedName ?? "Current app"
+        }
+    }
+    private func recordPresentation(_ reference: WindowReference) {
+        guard let window = currentWindows.first(where: { $0.reference == reference }), let id = displayID(for: window) else { return }
+        _ = assignments[id]?.activate(reference)
+        if let previous = presentedStacks[id] { presentedStacks[id] = TilingStackPresentation.recording(reference, in: previous) }
+    }
+    private func membershipSnapshot(_ windows: [WindowArranger.Window]) -> TilingMembershipSnapshot {
+        var snapshot = TilingMembershipSnapshot()
+        for window in windows where !floating.contains(window.reference) && !preferences.excludedApps.contains(window.path) {
+            if let display = displayID(for: window) { snapshot.windows[window.reference] = display }
+        }
+        snapshot.workAreas = Dictionary(uniqueKeysWithValues: DisplayChoice.current().map { ($0.id, $0.visibleFrame) })
+        return snapshot
+    }
+    private func checkWindowMembership() {
+        guard toolsActive, !applyingSetup else { return }
+        guard !busy, !checkingMembership else { pendingMembershipCheck = true; return }
+        checkingMembership = true
+        let token = contextToken
+        Task {
+            defer {
+                checkingMembership = false
+                if pendingMembershipCheck { pendingMembershipCheck = false; checkWindowMembership() }
+            }
+            let windows = await arranger.scanForTiling()
+            guard !token.isCancelled, toolsActive else { return }
+            guard !busy else { pendingMembershipCheck = true; return }
+            currentWindows = windows
+            let changed = running && membership.needsReflow(membershipSnapshot(windows))
+            publishChoices()
+            if changed { tileNow() }
+            observeWindows()
         }
     }
     private func publishChoices() {
@@ -253,6 +297,7 @@ struct TilingLearnedSize: Identifiable {
                 let target = pendingDisplay; pendingReflow = false; pendingDisplay = nil
                 tileNow(displayID: target)
             }
+            if pendingMembershipCheck { pendingMembershipCheck = false; checkWindowMembership() }
         }
         guard !token.isCancelled else { return }
         currentWindows = await arranger.scanForTiling()
@@ -260,10 +305,13 @@ struct TilingLearnedSize: Identifiable {
         guard !token.isCancelled else { return }
         updateActiveWindow(reference: focused)
         floating.formIntersection(currentWindows.map(\.reference))
+        let reconciledWindows = currentWindows
+        var processedDisplays: Set<String> = []
         var messages: [String] = []
         for screen in NSScreen.screens {
             let id = DisplayChoice.identifier(for: screen)
             guard displayID == nil || displayID == id else { continue }
+            processedDisplays.insert(id)
             let settings = settings(for: id)
             let capacity = min(settings.capacity, TilingGeometry.maxCapacity(in: screen.visibleFrame, layout: settings.layout))
             var assignment = assignments[id] ?? TilingAssignment()
@@ -305,11 +353,15 @@ struct TilingLearnedSize: Identifiable {
                 if result.succeeded {
                     assignments[id] = assignment
                     for placement in placements { expectedFrames[placement.window.reference] = placement.frame }
-                    // Raise only stack fronts, keeping the previously focused one last.
-                    for reference in assignment.visible where reference != focusedReference {
+                    // Ordinary document windows retain native focus. Only a
+                    // newly showing stack member needs to come above its peers.
+                    let fronts = TilingStackPresentation.frontsToRaise(previous: presentedStacks[id] ?? [], next: assignment.stacks)
+                    for reference in fronts where reference != focusedReference {
                         if let window = eligible.first(where: { $0.reference == reference }) { await arranger.raiseForTiling(window, activate: false, token: token) }
                     }
-                    if let focusedReference, let window = eligible.first(where: { $0.reference == focusedReference }), assignment.visible.contains(focusedReference) { await arranger.raiseForTiling(window, activate: false, token: token) }
+                    if let focusedReference, fronts.contains(focusedReference), let window = eligible.first(where: { $0.reference == focusedReference }) { await arranger.raiseForTiling(window, activate: false, token: token) }
+                    guard !token.isCancelled else { return }
+                    presentedStacks[id] = assignment.stacks
                     break
                 } else {
                     if result.retryable && transientRetryAvailable {
@@ -325,8 +377,12 @@ struct TilingLearnedSize: Identifiable {
                 }
             }
         }
+        membership.commit(membershipSnapshot(reconciledWindows), displays: processedDisplays)
         currentWindows = await arranger.scanForTiling()
         guard !token.isCancelled else { return }
+        // This pass only arranged the windows it started with. A document
+        // opened during an awaited placement still needs the following pass.
+        if membership.needsReflow(membershipSnapshot(currentWindows)) { pendingMembershipCheck = true }
         if monitoring { defaults.set(arranger.learnedMinimums.mapValues { [Double($0.width), Double($0.height)] }, forKey: "TilingMinimums.v1") }
         publishLearnedSizes()
         status = messages.isEmpty ? (running ? "Automatic tiling is on. Each display keeps its own layout." : "Windows tiled. Undo restores their previous positions.") : Array(Set(messages)).sorted().joined(separator: " ")
@@ -388,7 +444,7 @@ struct TilingLearnedSize: Identifiable {
     }
     func focusWindow(reference: WindowReference) {
         guard let window = currentWindows.first(where: { $0.reference == reference }) else { return }
-        if let id = displayID(for: window) { _ = assignments[id]?.activate(reference) }
+        recordPresentation(reference)
         if focusOriginal?.0 != reference { exitFocus() }
         let token = contextToken
         Task { await arranger.raiseForTiling(window, token: token) }; previousReference = focusedReference; focusedReference = reference
@@ -527,7 +583,14 @@ struct TilingLearnedSize: Identifiable {
     }
 
     private func scheduleReflow() {
-        guard running, !applyingSetup, !reflowQueued, !busy else { return }
+        switch TilingReflowScheduling.forced(running: running, applyingSetup: applyingSetup, busy: busy, alreadyQueued: reflowQueued) {
+        case .ignore: return
+        case .afterCurrentPass:
+            // Space/display changes cancel the old token while its worker may
+            // still be finishing. Preserve a global pass for the new context.
+            pendingReflow = true; pendingDisplay = nil; return
+        case .dispatch: break
+        }
         reflowQueued = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }; self.reflowQueued = false
@@ -621,8 +684,12 @@ extension TilingController {
                     if notification.name == NSWorkspace.activeSpaceDidChangeNotification {
                         self.cancelInFlight(); self.cancelSetup(); self.discardFocus(); self.synchronizeDesks(); self.expectedFrames.removeAll()
                         self.overlays.hideAll(); self.onManualMovement?()
+                        self.observeWindows(); self.scheduleReflow(); return
                     }
-                    self.observeWindows(); self.scheduleReflow()
+                    if notification.name == NSWorkspace.didWakeNotification {
+                        self.synchronizeDesks(); self.observeWindows(); self.scheduleReflow(); return
+                    }
+                    self.observeWindows(); self.checkWindowMembership()
                 }
             })
         }
@@ -631,7 +698,6 @@ extension TilingController {
                 guard let self, !self.busy else { return }
                 Task {
                     await self.refreshSnapshot()
-                    if let reference = self.focusedReference, let window = self.currentWindows.first(where: { $0.reference == reference }), let id = self.displayID(for: window) { _ = self.assignments[id]?.activate(reference) }
                     self.publishChoices(); self.updateOverlays()
                 }
             }
@@ -676,30 +742,31 @@ extension TilingController {
 
     private func windowEvent(_ reference: WindowReference?, notification: String) {
         guard toolsActive else { return }
-        if !running && notification != kAXFocusedWindowChangedNotification { refreshChoices(); return }
+        if !running && notification != kAXFocusedWindowChangedNotification { checkWindowMembership(); return }
         if notification == kAXWindowCreatedNotification || notification == kAXUIElementDestroyedNotification {
-            if busy && !applyingSetup { pendingReflow = true; pendingDisplay = nil } else { scheduleReflow() }
+            checkWindowMembership()
             return
         }
         guard !busy else { return }
         if notification == kAXFocusedWindowChangedNotification {
+            if let reference, !currentWindows.contains(where: { $0.reference == reference }) { checkWindowMembership(); return }
             updateActiveWindow(reference: reference)
-            if let reference = focusedReference, let window = currentWindows.first(where: { $0.reference == reference }), let id = displayID(for: window) { _ = assignments[id]?.activate(reference) }
             publishChoices(); updateOverlays(); return
         }
         if notification == kAXMovedNotification || notification == kAXResizedNotification {
             guard NSEvent.pressedMouseButtons == 0 else { return }
-            guard let reference, let expected = expectedFrames[reference], let window = currentWindows.first(where: { $0.reference == reference }) else { scheduleReflow(); return }
+            guard let reference, let expected = expectedFrames[reference], let window = currentWindows.first(where: { $0.reference == reference }) else { checkWindowMembership(); return }
             let token = contextToken
             Task {
                 guard let actual = await arranger.frameForTiling(window), !token.isCancelled, running else { return }
+                guard TilingWindowEventPolicy.acceptGeometryReply(captured: expected, current: expectedFrames[reference], busy: busy) else { return }
                 if WindowArranger.nearlyEqual(actual, expected) { return }
                 floating.insert(reference); expectedFrames.removeValue(forKey: reference)
                 onManualMovement?(); cancelSetup(); discardFocus(); scheduleReflow()
             }
             return
         }
-        scheduleReflow()
+        checkWindowMembership()
     }
 
     private func handlePointer(_ event: NSEvent) {
@@ -740,10 +807,17 @@ extension TilingController {
                     let point = NSEvent.mouseLocation
                     if self.overlays.quickActionsContain(point) { return }
                     self.overlays.hideQuickActions()
-                    let fronts = Set(self.assignments.values.flatMap(\.visible))
-                    guard let window = self.currentWindows.first(where: { $0.reference == self.focusedReference && $0.frame.contains(point) }) ?? self.currentWindows.first(where: { fronts.contains($0.reference) && $0.frame.contains(point) }) else { return }
-                    if self.preferences.focusFollowsMouse && window.reference != self.focusedReference { self.focusWindow(reference: window.reference) }
-                    if self.preferences.quickActions && point.y > window.frame.maxY - 38 { self.overlays.showQuickActions(window: window, controller: self) }
+                    let token = self.contextToken
+                    Task {
+                        let topmost = await self.arranger.topmostReferenceForTiling(at: point)
+                        guard !token.isCancelled, self.running, !self.busy, NSEvent.pressedMouseButtons == 0,
+                              hypot(NSEvent.mouseLocation.x - point.x, NSEvent.mouseLocation.y - point.y) <= 2,
+                              let topmost, let window = self.currentWindows.first(where: { $0.reference == topmost }) else { return }
+                        let fronts = Set(self.assignments.values.flatMap(\.visible))
+                        guard fronts.contains(topmost) || topmost == self.focusedReference else { return }
+                        if self.preferences.focusFollowsMouse && window.reference != self.focusedReference { self.focusWindow(reference: window.reference) }
+                        if self.preferences.quickActions && point.y > window.frame.maxY - 38 { self.overlays.showQuickActions(window: window, controller: self) }
+                    }
                 }
             }
         }

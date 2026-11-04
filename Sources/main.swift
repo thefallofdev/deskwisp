@@ -31,11 +31,7 @@ import SwiftUI
         statusItem.button?.action = #selector(togglePopover)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: TilingMenuView(model: model) { [weak self] in
-            guard let self else { return }; self.popover.performClose(nil)
-            self.window.contentView = NSHostingView(rootView: RootView(model: self.model, initialPage: .layouts))
-            self.showWindow()
-        })
+        popover.animates = false
         let appMenu = NSMenu(); let appItem = NSMenuItem(); appItem.submenu = menu; appMenu.addItem(appItem)
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         let editMenu = NSMenu(title: "Edit")
@@ -54,9 +50,33 @@ import SwiftUI
             NSMenu.popUpContextMenu(statusMenu, with: event, for: button); return
         }
         if popover.isShown { popover.performClose(nil); return }
+        guard let statusWindow = button.window else { return }
+        let anchor = statusWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        let screens = NSScreen.screens
+        let anchoredScreen = TilingPopoverGeometry.screenIndex(containing: anchor, in: screens.map(\.frame)).map { screens[$0] }
+        guard let screen = anchoredScreen ?? statusWindow.screen else { return }
         model.layoutMode = .tiling
-        if let display = model.displays.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) { model.targetDisplay = display.id }
+        model.targetDisplay = DisplayChoice.identifier(for: screen)
         model.tiling.refreshChoices()
+        let proposal = TilingPopoverGeometry.contentSize(fitting: TilingPopoverGeometry.maximumSize, below: anchor, in: screen.visibleFrame)
+        let menu = TilingMenuView(model: model, width: proposal.width) { [weak self] in
+            guard let self else { return }; self.popover.performClose(nil)
+            self.window.contentView = NSHostingView(rootView: RootView(model: self.model, initialPage: .layouts))
+            self.showWindow()
+        }
+        let hosting = NSHostingController(rootView: AnyView(menu))
+        // Automatic intrinsic-size changes can arrive after AppKit anchors a
+        // newly opened popover. Measure now, then keep those changes inside a
+        // fixed scrolling viewport rather than letting them move its window.
+        hosting.sizingOptions = []
+        let fitted = hosting.sizeThatFits(in: CGSize(width: proposal.width, height: .greatestFiniteMagnitude))
+        let size = TilingPopoverGeometry.contentSize(fitting: fitted, below: anchor, in: screen.visibleFrame)
+        hosting.rootView = AnyView(TilingPopoverViewport(size: size) { menu })
+        hosting.preferredContentSize = size
+        hosting.view.setFrameSize(size)
+        hosting.view.layoutSubtreeIfNeeded()
+        popover.contentViewController = hosting
+        popover.contentSize = size
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
     @objc func toggle() { model.toggleActive() }
