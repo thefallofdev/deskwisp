@@ -23,6 +23,7 @@ The project owner explicitly authorized routine GitHub work on 16 September 2026
 - The selected identity is the teal window-and-wisp concept in `Brand/`; retain the recommended Smooth defaults unless a requested change calls for retuning.
 - Layout detection, exact alignment, and Undo were live-tested with Terminal above Calendar on the left and Notes on the right. The chosen display is explicit and saved per layout.
 - DeskWisp 0.6's final build was live-tested on 4 November 2026: Finder/Royal TSX tiling, Focus, stack cycling, Chrome/TextEdit automatic open/close reflow across visible displays, presentation toggles and Undo. The user confirmed scrolling and Command + Mouse 4/5 still work immediately. Keep physical docking and untested advanced interactions separate; see `VALIDATION.md` for exact scope.
+- DeskWisp 0.6.1 was restarted unchanged after its existing Device Control grant was refreshed on 4 November 2026. Tools and automatic tiling resumed, Royal TSX tiled on the current display-2 Space, and the user confirmed wheel scrolling and Command + Mouse 4/5 still work immediately. The current Space’s Grid settings and the other Space’s Side settings remain separate; no windows were pulled across Spaces.
 - Keep this validation history accurate. Automated geometry tests do not replace physical scrolling, input responsiveness, or live window checks when those behaviours change.
 
 ## Product rules
