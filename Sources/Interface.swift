@@ -6,7 +6,7 @@ import AppKit
 typealias ViewState<Value> = SwiftUI.State<Value>
 
 enum LayoutPageMode: String, CaseIterable {
-    case tiling = "Tiling", setups = "Setups", saved = "Saved layouts", singleWindow = "One window"
+    case tiling = "Tiling", setups = "Setups"
 }
 
 enum ToolPage: String, CaseIterable, Identifiable {
@@ -112,7 +112,7 @@ struct RootView: View {
                     }.frame(maxWidth: 780, alignment: .leading).padding(.horizontal, 32).padding(.bottom, 32)
                     .frame(maxWidth: .infinity)
                 }
-                if page == .layouts { LayoutActions(model: model) }
+                if page == .layouts { TilingActions(model: model) }
                 Rectangle().fill(Design.line).frame(height: 1)
                 HStack(spacing: 7) {
                     Image(systemName: model.active ? "checkmark.circle" : "pause.circle").foregroundStyle(.secondary)
@@ -359,280 +359,18 @@ struct ScreenshotSettings: View {
 
 struct LayoutEditor: View {
     @Bindable var model: AppModel
-    @ViewState private var search = ""
-    @ViewState private var showAppLibrary = false
-    @ViewState private var showAutomaticRestore = false
-    private var index: Int { model.selectedLayout }
-    private var layout: LayoutPreset { model.layouts[index] }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Picker("Layout task", selection: $model.layoutMode) {
                 ForEach(LayoutPageMode.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 520)
-            if model.layoutMode == .tiling {
-                TilingDisplaySelector(model: model)
-            } else if model.layoutMode != .setups {
-            Card {
-                HStack(spacing: 20) {
-                    VStack(alignment: .leading, spacing: 9) {
-                        SectionCaption(text: "Display")
-                        Picker("Target display", selection: $model.targetDisplay) {
-                            if !model.displays.contains(where: { $0.id == model.targetDisplay }) { Text("Display disconnected").tag(model.targetDisplay) }
-                            ForEach(model.displays) { display in Text(display.label).tag(display.id) }
-                        }.labelsHidden().frame(maxWidth: 380)
-                        Button("Identify displays") { model.identifyDisplays() }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Design.accent)
-                    }
-                    Spacer(minLength: 0)
-                    DisplayMap(displays: model.displays, selected: $model.targetDisplay).frame(width: 165, height: 76)
-                }.padding(17)
-            }
-            }
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 260)
             switch model.layoutMode {
-            case .tiling: TilingSettingsView(model: model)
-            case .setups: TilingSetupsView(controller: model.tiling)
-            case .singleWindow: singleWindowEditor
-            case .saved: savedLayoutEditor
-            }
-        }
-        .onAppear { if model.layoutMode == .singleWindow { model.refreshSingleWindows() } }
-        .onChange(of: model.targetDisplay) { _, _ in if model.layoutMode == .singleWindow { model.refreshSingleWindows() } }
-        .onChange(of: model.layoutMode) { _, newMode in
-            if newMode == .singleWindow { model.refreshSingleWindows() } else if newMode == .saved { model.selectLayout() }
-        }
-    }
-    private var singleWindowEditor: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Give one window room to breathe on this desktop. The gap follows the usable screen area, below the menu bar and above the Dock.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Card {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        SectionCaption(text: "Window")
-                        Spacer()
-                        Button("Refresh windows") { model.refreshSingleWindows() }.buttonStyle(QuietButtonStyle())
-                    }
-                    Picker("Choose window", selection: $model.selectedWindow) {
-                        Text(model.singleWindowChoices.isEmpty ? "No adjustable windows found" : "Choose a window").tag(Optional<WindowReference>.none)
-                        ForEach(model.singleWindowChoices) { choice in Text(choice.name).tag(Optional(choice.id)) }
-                    }.frame(maxWidth: 400)
-                    HStack(spacing: 12) {
-                        Text("Edge gap").font(.system(size: 12))
-                        Slider(value: $model.singleWindowGap, in: 8...48, step: 2).frame(maxWidth: 240).accessibilityLabel("Edge gap")
-                        Text("\(Int(model.singleWindowGap)) pt").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
-                    }
-                    SingleWindowPreview(gap: model.singleWindowGap).frame(height: 180)
-                }.padding(18)
-            }
-            Text("Only the chosen window moves. Full-screen, minimized and hidden windows are excluded. Use Undo to restore its previous size and position.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-    private var savedLayoutEditor: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Card {
-                SettingRow(title: "Start with current windows", note: "Detect this display’s windows and their arrangement.") {
-                    Button("Use current windows") { model.detectLayout() }.buttonStyle(QuietButtonStyle())
-                }
-            }
-            HStack(spacing: 12) {
-                Picker("Saved layout", selection: $model.selectedLayout) {
-                    ForEach(Array(model.layouts.enumerated()), id: \.element.id) { i, preset in Text(preset.name).tag(i) }
-                }.labelsHidden().frame(width: 175)
-                TextField("Layout name", text: $model.layouts[index].name).textFieldStyle(.plain).font(.system(size: 13, weight: .medium))
-                Spacer()
-                Button { model.newLayout() } label: { Label("New", systemImage: "plus") }.buttonStyle(QuietButtonStyle())
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 7), spacing: 7) {
-                ForEach(LayoutStyle.allCases) { style in
-                    Button { model.layouts[index].style = style } label: {
-                        VStack(spacing: 7) {
-                            LayoutGlyph(style: style).frame(height: 28)
-                            Text(style.title).font(.system(size: 9, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
-                        }.padding(.vertical, 10).padding(.horizontal, 8).frame(maxWidth: .infinity)
-                            .background(layout.style == style ? Design.accent.opacity(0.1) : Design.surface, in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(layout.style == style ? Design.accent.opacity(0.7) : Design.line))
-                    }.buttonStyle(.plain).accessibilityLabel(style.title).accessibilityAddTraits(layout.style == style ? .isSelected : [])
-                }
-            }
-            Card {
-                HStack {
-                    Text("PREVIEW").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(.secondary)
-                    Spacer()
-                    Stepper("\(layout.apps.count) windows", value: Binding(get: { layout.apps.count }, set: { model.resizeSlots($0) }), in: 2...6).font(.system(size: 11)).frame(width: 120)
-                }.padding(.horizontal, 17).padding(.top, 14)
-                GeometryReader { geo in
-                    let frames = layout.style.frames(in: CGRect(origin: .zero, size: geo.size), count: layout.apps.count, gap: layout.gap * 0.5, split: layout.split)
-                    ForEach(layout.apps.indices, id: \.self) { slot in
-                        AppSlot(path: layout.apps[slot], number: slot + 1, compact: frames[slot].height < 105, choose: { model.chooseApp(slot: slot) }, clear: { model.clearSlot(slot) })
-                            .frame(width: frames[slot].width, height: frames[slot].height)
-                            .position(x: frames[slot].midX, y: geo.size.height - frames[slot].midY)
-                            .dropDestination(for: URL.self) { urls, _ in
-                                guard let url = urls.first else { return false }
-                                model.assign(url: url, slot: slot); return url.pathExtension == "app"
-                            }
-                    }
-                }.frame(height: 185).padding(10)
-                Divider()
-                HStack(spacing: 12) {
-                    Text("Gap").font(.system(size: 12))
-                    Slider(value: $model.layouts[index].gap, in: 0...32, step: 2).frame(maxWidth: 130).accessibilityLabel("Window spacing")
-                    Text("\(Int(layout.gap)) pt").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).frame(width: 37, alignment: .leading)
-                    Spacer()
-                    if layout.style.usesSplit {
-                        Text("Focus size").font(.system(size: 12))
-                        Slider(value: Binding(get: { layout.split }, set: { model.layouts[index].focusShare = $0 }), in: 0.3...0.7, step: 0.025).frame(maxWidth: 130).accessibilityLabel("Focus size")
-                        Text("\(Int((layout.split * 100).rounded()))%").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).frame(width: 32)
-                    }
-                }.padding(15)
-            }
-            DisclosureGroup("Assign apps yourself", isExpanded: $showAppLibrary) {
-                VStack(spacing: 12) {
-                    HStack {
-                        Text("Drag an app into a slot, or click a slot to choose.").font(.system(size: 11)).foregroundStyle(.secondary)
-                        Spacer()
-                        TextField("Find an app", text: $search).textFieldStyle(.roundedBorder).frame(width: 160)
-                    }
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), alignment: .leading)], alignment: .leading, spacing: 9) {
-                            ForEach(model.applications.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { app in
-                                HStack(spacing: 8) {
-                                    Image(nsImage: app.icon).resizable().frame(width: 24, height: 24)
-                                    Text(app.name).font(.system(size: 11)).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }.padding(8).background(Design.surface, in: RoundedRectangle(cornerRadius: 8)).draggable(app.url)
-                                    .accessibilityLabel("Drag \(app.name) to a layout slot")
-                            }
-                        }
-                    }.frame(height: 120)
-                    HStack { Button("Open assigned apps") { model.openLayoutApps() }.buttonStyle(QuietButtonStyle()); Spacer() }
-                }.padding(.top, 12)
-            }.font(.system(size: 12))
-            DisclosureGroup("Automatic restore", isExpanded: $showAutomaticRestore) {
-                SettingRow(title: "Restore when display reconnects", note: "Return this layout after docking, while tools are active. One automatic layout per display.") {
-                    Toggle("Restore when display reconnects", isOn: Binding(get: { layout.restoreOnReconnect == true }, set: { model.setRestoreOnReconnect($0) }))
-                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }
-            }.font(.system(size: 12))
-            Text("Move & align brings assigned windows from visible desktops to this display’s current Space. Hidden, minimized and full-screen windows are excluded. App minimum sizes still apply. Saved automatically.").font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.onChange(of: model.selectedLayout) { _, _ in model.selectLayout() }
-    }
-}
-
-struct LayoutActions: View {
-    @Bindable var model: AppModel
-    var body: some View {
-        if model.layoutMode == .tiling || model.layoutMode == .setups {
-            TilingActions(model: model)
-        } else {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 10) {
-                if model.layoutMode == .singleWindow {
-                    Button("Apply gap") { model.applySingleWindowGap() }.buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(model.selectedWindow == nil)
-                } else {
-                    Button("Move & align") { model.applyLayout() }.buttonStyle(.borderedProminent).controlSize(.large)
-                }
-                Button("Undo") { model.undoLayout() }.buttonStyle(QuietButtonStyle()).disabled(!model.canUndoLayout)
-                Spacer()
-                Text(model.targetName).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Text(model.layoutMessage).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.padding(.horizontal, 32).padding(.vertical, 15).background(Design.canvas)
-            .overlay(alignment: .top) { Rectangle().fill(Design.line).frame(height: 1) }
-        }
-    }
-}
-
-struct SingleWindowPreview: View {
-    let gap: Double
-    var body: some View {
-        GeometryReader { geometry in
-            let area = CGRect(origin: .zero, size: geometry.size)
-            let inset = min(CGFloat(gap) * 2, min(area.width, area.height) / 4)
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(Design.canvas)
-                RoundedRectangle(cornerRadius: 10).strokeBorder(Design.line)
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Design.accent.opacity(0.14))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Design.accent.opacity(0.7)))
-                    .overlay(alignment: .topLeading) {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.red.opacity(0.6))
-                            Circle().fill(Color.yellow.opacity(0.6))
-                            Circle().fill(Color.green.opacity(0.6))
-                        }.frame(width: 28, height: 7).padding(9)
-                    }
-                    .padding(inset)
-            }
-        }.accessibilityLabel("Window preview with a \(Int(gap)) point gap around the usable display")
-    }
-}
-
-struct LayoutGlyph: View {
-    let style: LayoutStyle
-    var body: some View {
-        GeometryReader { geo in
-            let frames = style.frames(in: CGRect(origin: .zero, size: geo.size), count: style == .grid ? 4 : 3, gap: 2)
-            ForEach(frames.indices, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 2).fill(Design.accent.opacity(0.55))
-                    .frame(width: frames[i].width, height: frames[i].height)
-                    .position(x: frames[i].midX, y: geo.size.height - frames[i].midY)
-            }
-        }.accessibilityHidden(true)
-    }
-}
-
-struct DisplayMap: View {
-    let displays: [DisplayChoice]
-    @Binding var selected: String
-    var body: some View {
-        GeometryReader { geo in
-            let bounds = displays.reduce(CGRect.null) { $0.union($1.frame) }
-            let scale = min(geo.size.width / max(1, bounds.width), geo.size.height / max(1, bounds.height))
-            ForEach(displays) { display in
-                Button { selected = display.id } label: {
-                    Text("\(display.number)").font(.system(size: 11, weight: .semibold))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(selected == display.id ? Design.accent.opacity(0.2) : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 4))
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(selected == display.id ? Design.accent : Design.line))
-                }.buttonStyle(.plain)
-                    .frame(width: max(18, display.frame.width * scale - 4), height: max(18, display.frame.height * scale - 4))
-                    .position(x: (display.frame.midX - bounds.minX) * scale, y: (bounds.maxY - display.frame.midY) * scale)
-                    .accessibilityLabel("Apply to display \(display.label)")
+            case .tiling:
+                TilingDisplaySelector(model: model)
+                TilingSettingsView(model: model)
+            case .setups:
+                TilingSetupsView(controller: model.tiling)
             }
         }
     }
-}
-
-struct AppSlot: View {
-    let path: String?
-    let number: Int
-    var compact = false
-    var choose: () -> Void
-    var clear: () -> Void
-    @ViewState private var hovered = false
-    var body: some View {
-        Button(action: choose) {
-            Group {
-                if compact {
-                    HStack(spacing: 9) { appIcon(size: 25); VStack(alignment: .leading, spacing: 3) { appName; slotNumber } }.padding(.horizontal, 7)
-                } else {
-                    VStack(spacing: 9) { appIcon(size: 37); appName; slotNumber }
-                }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Design.accent.opacity(hovered ? 0.085 : 0.035), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Design.accent.opacity(hovered ? 0.5 : 0.17), style: StrokeStyle(lineWidth: 1, dash: path == nil ? [4, 4] : [])))
-        }.buttonStyle(.plain).onHover { hovered = $0 }
-            .accessibilityLabel("Slot \(number), \(path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "empty"). Choose application.")
-            .contextMenu { Button("Choose app…", action: choose); if path != nil { Button("Clear slot", action: clear) } }
-    }
-    @ViewBuilder private func appIcon(size: CGFloat) -> some View {
-        if let path { Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: size, height: size) }
-        else { Image(systemName: "plus").font(.system(size: 18, weight: .light)).foregroundStyle(.secondary) }
-    }
-    private var appName: some View {
-        Text(path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "Drop an app")
-            .font(.system(size: compact ? 11 : 12, weight: .medium)).lineLimit(1)
-    }
-    private var slotNumber: some View { Text("SLOT \(number)").font(.system(size: 8, weight: .medium)).tracking(1).foregroundStyle(.tertiary) }
 }

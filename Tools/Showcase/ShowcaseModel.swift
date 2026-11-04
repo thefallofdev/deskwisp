@@ -9,20 +9,12 @@ import Observation
     var screenshotMessage = "Region captures go straight to paste. Full-screen captures keep the macOS editor."
     var screenshotFilePreviewsReady = true
     var canRestoreScreenshotSettings = true
-    var layouts = [LayoutPreset()]
-    var selectedLayout = 0
     var active = true
     var trusted = true
     var conflicts: [String] = []
     var message = "Your tools are active"
     var lastAction = "Your shortcuts are ready."
-    var layoutMessage = "Move your assigned windows to their saved positions on the chosen display."
     var layoutMode: LayoutPageMode = .tiling
-    var canUndoLayout = false
-    var singleWindowChoices: [SingleWindowChoice] = [SingleWindowChoice(id: WindowReference(id: 1, pid: 1), name: "Safari")]
-    var selectedWindow: WindowReference? = WindowReference(id: 1, pid: 1)
-    var singleWindowGap = 20.0
-    var applications: [AppChoice] = []
     var targetDisplay = "demo-external"
     var displays = [
         DisplayChoice(id: "demo-built-in", number: 1, name: "Built-in Retina Display",
@@ -59,19 +51,6 @@ import Observation
     func toggleActive() {}
     func openPrivacy() {}
     func identifyDisplays() {}
-    func detectLayout() {}
-    func newLayout() {}
-    func resizeSlots(_ count: Int) {}
-    func chooseApp(slot: Int) {}
-    func clearSlot(_ slot: Int) {}
-    func assign(url: URL, slot: Int) {}
-    func selectLayout() {}
-    func openLayoutApps() {}
-    func applyLayout() {}
-    func refreshSingleWindows() {}
-    func applySingleWindowGap() {}
-    func setRestoreOnReconnect(_ enabled: Bool) {}
-    func undoLayout() {}
     func setScreenshotControls(_ enabled: Bool) {}
     func editScreenshotBinding(_ binding: ScreenshotBinding) {}
     func recommendedScreenshots() {}

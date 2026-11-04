@@ -30,8 +30,6 @@ import SwiftUI
             (.spaces, "04-instant-spaces", nil),
             (.screenshots, "05-screenshots", nil),
             (.layouts, "06-window-setups", .setups),
-            (.layouts, "07-saved-layouts", .saved),
-            (.layouts, "08-one-window", .singleWindow),
             (.layouts, "09-tiling-menu", nil),
             (.layouts, "10-layout-shortcuts", nil)
         ]

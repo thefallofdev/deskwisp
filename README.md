@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6.1, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -15,7 +15,7 @@ Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (p
 
 Open **DeskWisp.app**. Enable it in System Settings → Privacy & Security → **Device Control and Data Access**. Turn off Mac Mouse Fix and quit SpaceSnap / SpaceSnap Next, then click **Start tools**. DeskWisp checks for competing controllers before starting. Closing the window keeps the tools in the menu bar; Pause or Quit restores ordinary input.
 
-The app starts paused on each launch. Settings and layouts from SpaceSnap Next are imported on first use. The new scrolling engine starts at the recommended Smooth preset; mouse mappings and scrolling direction are preserved. Existing apps and their settings remain intact.
+The app starts paused on each launch. Mouse and scrolling settings from SpaceSnap Next are imported on first use. The scrolling engine starts at the recommended Smooth preset; mouse mappings and scrolling direction are preserved. Existing apps and their settings remain intact.
 
 This build is locally signed. Rebuilding can invalidate its macOS permission entry. Public distribution will need stable Apple signing and notarization.
 
@@ -39,29 +39,15 @@ Window reads, observation and automatic moves run away from the input tap’s ma
 
 DeskWisp independently implements this workflow and keeps its own identity. The [reference exploration and parity matrix](Design/SHOJI-REFERENCE.md) distinguishes documented Shoji behavior from DeskWisp’s implementation and remaining differences; this is not a claim of exact Shoji parity.
 
-## Saved layouts: start from your current desk
+## Setups: save your tiled desk
 
-1. Under **Apply to**, choose a monitor. Its number, name, workspace dimensions, and position appear together. **Identify displays** shows the corresponding number on each physical monitor.
-2. Click **Use current windows**. DeskWisp reads visible, resizable window positions on that display’s current Space, suggests the closest arrangement, and fills its slots. It excludes its own window, full-screen windows, minimized windows, and mostly covered windows. No windows move at this stage.
-3. Review the preview, change the arrangement or proportions if needed, then click **Move & align**. The assigned windows can be on any connected monitor's visible desktop; DeskWisp gathers them onto the selected display and fits them to the saved slots. **Undo** restores their previous positions, including their original monitors.
+1. Arrange the apps you want using **Tiling**, including which app is main, tile stacks, the layout, proportions and spacing on each display.
+2. Open **Setups**, enter a name such as “Daily desk”, and choose **Save current setup**. This captures occupied tiles across your connected displays, rather than only the selected display.
+3. Choose **Open setup** to return to it. DeskWisp launches missing apps, unhides included apps and restores their tile/display assignments and tiling settings. Other apps are hidden without quitting; **Undo** restores positions and unhides them.
 
-**Focus right** gives you two stacked windows on the left and one full-height window on the right when using three slots. Other choices are Focus left, Focus top, Focus bottom, Columns, Rows, and Grid. Layouts support 2–6 windows, adjustable gaps, and adjustable focus proportions. The selected monitor is saved with each layout using its persistent display identity.
+Use **Update from current desk** after changing an arrangement. Each setup can also be renamed or deleted. Setups save application paths and tile membership, not documents, window titles, window contents or screenshots. Reopening a setup cannot reopen a particular note, browser tab or document. If several windows from one app are ambiguous after relaunch, DeskWisp asks for a fresh capture instead of guessing. Missing displays must be reconnected or the setup updated.
 
-Current-window detection records the specific windows for this session, so two windows from the same app can occupy different slots. After relaunch, a saved layout with several candidate windows from one app asks you to detect them again rather than choosing arbitrarily. Detection creates a saved “Current desk” layout; rename it if useful.
-
-For manual assignment, expand **Assign apps yourself** and drag an app into a slot, or click a slot to choose it. Right-click a slot to clear it. **Open assigned apps** opens the apps; **Move & align** moves their eligible windows. The menu bar also offers **Move & align current layout**.
-
-The destination is the chosen display's current Space. Source windows must be on currently visible desktops. Hidden, minimized, full-screen windows and windows on other Spaces are excluded. Each app's minimum size still applies; DeskWisp reports when it prevents exact spacing. A disconnected saved monitor keeps its identity; the app does not silently target another one.
-
-## Return to your desk after docking
-
-Select your saved layout and its destination monitor, then enable **Restore when display reconnects**. While DeskWisp's tools are active, reconnecting that monitor restores the assigned windows even if undocking moved them onto the laptop screen. The setting is saved with the layout and starts off for existing layouts. The last selected layout is remembered across launches.
-
-DeskWisp waits for the display arrangement to settle for two seconds, then restores once. Temporarily unavailable windows get a bounded retry period of up to twelve seconds. Resolution changes and monitor renumbering alone do not trigger a restore. Pause, Undo, and a manual **Move & align** cancel pending automatic work. Launching DeskWisp never moves windows. Start tools resumes automatic tiling only when you explicitly enabled that mode; saved-layout reconnect restoration remains a separate opt-in.
-
-Saved reconnect restoration is suspended while automatic tiling is running so the two engines do not compete. One automatic saved layout can be selected per display. Enabling another for that display replaces the previous selection. If enabled layouts on connected displays share assigned apps, automatic restoration reports the conflict instead of moving the same windows back and forth. When multiple windows belong to an app, detect the intended windows first with **Use current windows**; DeskWisp will not guess. Reconnecting does not launch closed apps or switch Spaces.
-
-Leave the reconnect toggle off for manual control. **Move & align** works whenever the selected monitor is connected, regardless of the toggle or whether the mouse tools are paused.
+**Tiling** and **Setups** are the only window-layout tabs. The old Saved layouts and One window editors, their menu actions and saved-layout reconnect automation have been retired. Their old local preferences are retained untouched, but are no longer applied. Setups open explicitly; they do not automatically run when a display reconnects.
 
 ## Mouse and Spaces
 

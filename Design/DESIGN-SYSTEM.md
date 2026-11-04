@@ -20,8 +20,8 @@ The design applies principles from Emil Kowalski's public skill collection to a 
 - A page names its job, then gives one short explanation. No dashboard metrics or decorative activity charts.
 - Setting rows group label, explanation, and control. Secondary detail stays beside the setting it explains.
 - Mouse triggers are readable; actions are editable menus. Defaults reflect the user's real mappings.
-- A layout is a saved value: name, arrangement, slot assignments, and spacing. Drag apps into slots or click a slot for a native file picker.
-- Window layouts open with four visual tiling families, an explicit display, capacity, proportions and spacing. Focus modes and automatic overflow controls follow; advanced appearance, exclusions and shortcuts live in disclosures. Setups, the existing saved-slot editor and one-window inset remain separate segments.
+- A setup is a saved value: name, application paths, occupied tiles and display-specific tiling settings. It saves no documents or window contents.
+- Window layouts open with four visual tiling families, an explicit display, capacity, proportions and spacing. Focus modes and automatic overflow controls follow; advanced appearance, exclusions and shortcuts live in disclosures. Setups is the only other segment; it captures and restores the current tiled desk.
 - Slot contents adapt to compact rows; the preview responds directly to spacing and arrangement changes.
 - The sidebar gives access to real modules only. General settings explain the actual permissions and current input conflicts.
 - The status line describes current state without storing what the user types or which document they read.

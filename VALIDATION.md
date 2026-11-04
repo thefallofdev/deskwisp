@@ -1,5 +1,13 @@
 # DeskWisp validation
 
+## 0.6.1 — two layout workflows, 4 November 2026
+
+- Window layouts now contains only Tiling and Setups. Removed the Saved layouts and One window views, their app-model actions and menu commands, legacy app-library loading and saved-layout reconnect restoration. Old local legacy preferences are neither read nor deleted. Shared geometry/selection compatibility types remain covered by the existing tests.
+- Setups now explains saving apps, tile/display positions, layout and spacing; opening launches missing apps and hides other apps without quitting, with Undo support. Document contents, titles and screenshots are not saved. Setup execution behavior is unchanged and is not newly certified by this UI cleanup.
+- All 65 Swift Testing tests pass. Complete native app typecheck, optimized isolated candidate build, non-posting self-test, script syntax and strict signature verification pass on Apple Swift 6.4 / macOS 27.2. Installed executable SHA-256: `60b71b438da1c7da9ca8b73a3e8b7128ff612da7c9f2f96ccaea76ac77215cfe`.
+- Eighteen inert native UI states rendered. Reviewed ordinary 1060 × 870 and compact 940 × 750 tiling and Setups in light/dark; six published images were refreshed. Opened the installed GUI and verified the two-segment picker and Setups empty state and explanation. No new setup was saved or applied during this check.
+- Installed the exact tested candidate at the checkout's `DeskWisp.app`; retained the previous 0.6 bundle in ignored `.build/backups/`. The GUI reports its existing Device Control grant needs refreshing; tools are paused pending the owner refreshing that same app entry. No grant was changed programmatically. Input/scroll/Spaces/screenshot implementation and tiling geometry/placement code are unchanged; previous physical verification below remains the latest physical-input evidence.
+
 ## 0.6 — Shoji-style window tiling, 4 November 2026
 
 - Explored Shoji 1.5 through its current guides and interactive web demo. `Design/SHOJI-REFERENCE.md` records sources, observed versus documented behavior, implementation choices and remaining parity limits. The commercial native Shoji app was not installed; exact parity is not claimed.

@@ -536,7 +536,7 @@ struct TilingSetupsView: View {
                 VStack(alignment: .leading, spacing: 13) {
                     Label("Your desk, ready in a click", systemImage: "rectangle.3.group")
                         .font(.system(size: 14, weight: .semibold))
-                    Text("Save the apps you’re using and the layout on each connected display. Open a setup to launch its apps and bring the arrangement back.")
+                    Text("Save the apps, their tile positions, layout and spacing on every connected display. Open a setup to launch missing apps and restore that arrangement.")
                         .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         TextField("Setup name", text: $name).textFieldStyle(.roundedBorder)
@@ -559,7 +559,7 @@ struct TilingSetupsView: View {
                     TilingSetupRow(controller: controller, setup: setup)
                 }
             }
-            Text("Setups store apps and layouts on this Mac. They never save window titles, documents or screenshots. Other apps are hidden when a setup opens, and return with Undo.")
+            Text("Setups stay on this Mac. Opening one hides other apps without quitting them; Undo brings them back. Setups never save documents, window contents, titles or screenshots.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

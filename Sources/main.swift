@@ -22,8 +22,8 @@ import SwiftUI
         menu.addItem(item("Open DeskWisp…", #selector(showWindow)))
         toggleItem = item("Start tools", #selector(toggle)); menu.addItem(toggleItem)
         menu.addItem(.separator())
-        menu.addItem(item("Move & align current layout", #selector(applyLayout)))
-        menu.addItem(item("Undo layout", #selector(undoLayout)))
+        menu.addItem(item("Tile selected display", #selector(tileDisplay)))
+        menu.addItem(item("Undo tiling", #selector(undoTiling)))
         menu.addItem(.separator())
         let quit = item("Quit DeskWisp", #selector(quit)); quit.keyEquivalent = "q"; menu.addItem(quit)
         statusMenu = menu
@@ -60,8 +60,8 @@ import SwiftUI
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
     @objc func toggle() { model.toggleActive() }
-    @objc func applyLayout() { model.applyLayout() }
-    @objc func undoLayout() { model.undoLayout() }
+    @objc func tileDisplay() { model.tiling.tileNow(displayID: model.targetDisplay) }
+    @objc func undoTiling() { model.tiling.undo() }
     @objc func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) { model.pause() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }
