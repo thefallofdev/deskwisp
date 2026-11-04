@@ -6,6 +6,7 @@ import Observation
         didSet {
             if let data = try? JSONEncoder().encode(screenshotPreferences) { UserDefaults.standard.set(data, forKey: ScreenshotPreferences.key) }
             input.screenshotPreferences = screenshotPreferences
+            tiling.setScreenshotBindings(screenshotPreferences.enabled ? screenshotPreferences.bindings : [])
         }
     }
     var screenshotMessage = "Choose where each shortcut sends your capture."
@@ -31,7 +32,7 @@ import Observation
     var message = "Ready when you are"
     var lastAction = "Your shortcuts are ready."
     var layoutMessage = "Choose a window on this desktop, then apply the edge gap."
-    var layoutMode: LayoutPageMode = .singleWindow
+    var layoutMode: LayoutPageMode = .tiling
     var canUndoLayout = false
     var singleWindowChoices: [SingleWindowChoice] = []
     var selectedWindow: WindowReference?
@@ -51,14 +52,19 @@ import Observation
     private var pendingRestores: [UUID: (displayID: String, deadline: TimeInterval)] = [:]
     private var automaticMessages: [String] = []
     private var automaticUndoStarted = false
+    private var layoutRequest = UUID()
     private var screenObserver: NSObjectProtocol?
     private var displayLabels: [NSPanel] = []
     let input = InputController()
-    let arranger = WindowArranger()
+    let arranger: WindowArranger
+    let tiling: TilingController
     private var poller: Timer?
     var onStatusChange: (() -> Void)?
 
     init() {
+        let arranger = WindowArranger()
+        self.arranger = arranger
+        tiling = TilingController(arranger: arranger)
         if let data = UserDefaults.standard.data(forKey: ScreenshotSystemSnapshot.key),
            let saved = try? JSONDecoder().decode(ScreenshotSystemSnapshot.self, from: data), saved.version == nil {
             let upgraded = saved.upgradingLegacyBackup(currentScreenshotTarget: ScreenshotSystem.read().screenshotTarget)
@@ -73,10 +79,18 @@ import Observation
         if !singleWindowGap.isFinite || !(8...48).contains(singleWindowGap) { singleWindowGap = 20 }
         input.update(preferences)
         input.screenshotPreferences = screenshotPreferences
+        tiling.setScreenshotBindings(screenshotPreferences.enabled ? screenshotPreferences.bindings : [])
+        tiling.onChange = { [weak self] in
+            guard let self else { return }; self.canUndoLayout = self.arranger.canUndo
+            if self.tiling.running { self.cancelRestoration() }
+            self.onStatusChange?()
+        }
+        tiling.onUndo = { [weak self] message in self?.layoutMessage = message }
+        tiling.onManualMovement = { [weak self] in self?.cancelRestoration() }
         input.onScreenshot = { [weak self] in self?.screenshotMessage = $0 }
         input.onAction = { [weak self] in self?.lastAction = $0 }
         input.spaces.onUpdate = { [weak self] in self?.lastAction = $0 }
-        input.onFailure = { [weak self] reason in self?.active = false; self?.message = reason; self?.onStatusChange?() }
+        input.onFailure = { [weak self] reason in self?.pause(); self?.message = reason; self?.onStatusChange?() }
         refresh()
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -107,9 +121,9 @@ import Observation
         guard trusted else { message = "Enable Device Control access in System Settings."; return }
         guard conflicts.isEmpty else { message = "Turn off \(conflicts.joined(separator: " and ")) before starting."; return }
         guard input.start() else { message = "macOS could not connect input controls. Check access, then reopen the app."; return }
-        active = true; message = "Your tools are active"; onStatusChange?()
+        active = true; tiling.setToolsActive(true); message = "Your tools are active"; onStatusChange?()
     }
-    func pause() { input.stop(); active = false; cancelRestoration(); message = "Paused — normal mouse input is restored"; onStatusChange?() }
+    func pause() { input.stop(); active = false; tiling.setToolsActive(false); cancelRestoration(); message = "Paused — normal mouse input is restored"; onStatusChange?() }
 
     func setScreenshotControls(_ enabled: Bool) {
         if enabled {
@@ -158,6 +172,7 @@ import Observation
     }
 
     private func cancelRestoration() {
+        layoutRequest = UUID()
         reconnects.cancelPending()
         pendingRestores.removeAll()
         automaticMessages.removeAll()
@@ -181,8 +196,8 @@ import Observation
     private func restoreReconnectedDisplays(_ connected: [DisplayChoice]) {
         let now = ProcessInfo.processInfo.systemUptime
         let ids = Set(connected.map(\.id))
-        let returned = reconnects.update(connected, enabled: active && trusted, now: now)
-        guard active && trusted else { pendingRestores.removeAll(); return }
+        let returned = reconnects.update(connected, enabled: active && trusted && !tiling.running, now: now)
+        guard active && trusted && !tiling.running else { pendingRestores.removeAll(); return }
         if !returned.isEmpty {
             if pendingRestores.isEmpty { automaticMessages.removeAll(); automaticUndoStarted = false }
             for layout in layouts where layout.restoreOnReconnect == true {
@@ -315,11 +330,17 @@ import Observation
     }
     func applyLayout() {
         cancelRestoration()
+        tiling.pause()
         guard let screen = screenForSelection() else { layoutMessage = "That display is disconnected. Choose a connected display."; return }
         let preset = layouts[selectedLayout]
-        let result = arranger.apply(preset, screen: screen, captured: captured[preset.id])
-        if !result.windows.isEmpty { captured[preset.id] = result.windows.map(\.reference) }
-        layoutMessage = result.message; canUndoLayout = arranger.canUndo
+        let request = layoutRequest
+        Task {
+            await arranger.prepareForManualLayout()
+            guard layoutRequest == request else { return }
+            let result = arranger.apply(preset, screen: screen, captured: captured[preset.id])
+            if !result.windows.isEmpty { captured[preset.id] = result.windows.map(\.reference) }
+            layoutMessage = result.message; canUndoLayout = arranger.canUndo
+        }
     }
     func refreshSingleWindows() {
         guard trusted else { singleWindowChoices = []; selectedWindow = nil; layoutMessage = "Enable Device Control access to find windows."; return }
@@ -340,12 +361,19 @@ import Observation
     }
     func applySingleWindowGap() {
         cancelRestoration()
+        tiling.pause()
         guard let screen = screenForSelection() else { layoutMessage = "That display is disconnected. Choose a connected display."; return }
         guard let selectedWindow else { layoutMessage = "Choose a window first."; return }
-        layoutMessage = arranger.insetWindow(selectedWindow, on: screen, gap: singleWindowGap)
-        canUndoLayout = arranger.canUndo
+        let gap = singleWindowGap
+        let request = layoutRequest
+        Task {
+            await arranger.prepareForManualLayout()
+            guard layoutRequest == request else { return }
+            layoutMessage = arranger.insetWindow(selectedWindow, on: screen, gap: gap)
+            canUndoLayout = arranger.canUndo
+        }
     }
-    func undoLayout() { cancelRestoration(); layoutMessage = arranger.undo(); canUndoLayout = arranger.canUndo }
+    func undoLayout() { cancelRestoration(); tiling.undo(); layoutMessage = tiling.status; canUndoLayout = arranger.canUndo }
     func openLayoutApps() {
         for path in layouts[selectedLayout].apps.compactMap({ $0 }) { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
         layoutMessage = "Show the assigned windows on visible desktops, then choose Move & align to bring them to the selected display."

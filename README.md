@@ -1,15 +1,15 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.5, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Design/Screenshots/deskwisp-01-window-layouts-dark@2x.png">
-  <img alt="DeskWisp window layouts: Terminal and Calendar stacked on the left, Notes on the right, with an explicit target display." src="Design/Screenshots/deskwisp-01-window-layouts-light@2x.png" width="960">
+  <img alt="DeskWisp automatic tiling with Grid, Columns, Rows and Side, display preview, window capacity and focus actions." src="Design/Screenshots/deskwisp-01-window-layouts-light@2x.png" width="960">
 </picture>
 
-[Screenshot gallery](Design/Screenshots/README.md) · Ten native UI exports in light and dark mode, rendered at 2× with demo settings.
+[Screenshot gallery](Design/Screenshots/README.md) · Native UI exports in light and dark mode, rendered at 2× with demo settings.
 
 ## Start
 
@@ -19,7 +19,27 @@ The app starts paused on each launch. Settings and layouts from SpaceSnap Next a
 
 This build is locally signed. Rebuilding can invalidate its macOS permission entry. Public distribution will need stable Apple signing and notarization.
 
-## Layouts: start from your current desk
+## Window layouts: arrange automatically
+
+The default **Tiling** page and menu-bar popover follow Shoji’s four-layout workflow. Choose a display, Grid / Columns / Rows / Side, a window capacity, the main window’s share and spacing. The preview responds immediately. Portrait and ultrawide displays adapt their geometry; settings are remembered per display, Space and orientation.
+
+**Tile now** arranges the current visible windows once. For ongoing arrangement, turn on **Automatic tiling** and start DeskWisp’s tools. New windows get a tile; when full, they stack in the active tile or float according to your overflow choice. Closing or minimizing a window lets the remaining windows reflow. Explicit Pause and Undo cancel queued moves. App launch remains paused and never moves windows by itself.
+
+The window list lets you activate a stack member, make it primary, float a window, move it to the next display or exclude its app. Command-drag swaps windows; Command–Option-drag joins a stack. Text selection and ordinary app gestures never count as a window drag. A same-display titlebar drag returns to its tile; changing the primary split takes effect on release. Main-window size shortcuts and shared minimum-size fitting handle further adjustments.
+
+**Focus** enlarges the active window. **No peek** dims other windows, with adjustable dim/blur. **Clean Space** adds a plain backdrop to the active display. **Tab View** switches between visible windows grouped by display. These are convenience presentation tools, not a verified screen-sharing privacy barrier.
+
+Appearance controls include active/all borders or glow, color and thickness, hover actions, optional hover focus, and space reserved along a display edge. Learned application minimum sizes can be reviewed and forgotten. Windows that refuse a tile remain floating after the attempted transaction is rolled back.
+
+**Setups** save the apps and tile/display assignments across your screens. Opening one launches missing apps, unhides included apps, checks every window before moving, and hides other apps without quitting. It saves no window titles or documents. A missing display or ambiguous duplicate-app window stops application with an explanation. Undo also unhides apps hidden by the setup.
+
+Keyboard settings record only while their control is focused. Defaults use **⌃⌥** plus arrows to swap, Return for primary, brackets for windows, backtick for stacks, Z / D / P for Focus / No peek / Clean Space, R to retile and T to toggle tiling. **⌃⌥⌘1–5** changes capacity; **⌥Tab** opens Tab View. Each can change or turn off. Reserved Spaces, screenshots, duplicate bindings and enabled macOS shortcuts stay protected.
+
+Window reads, observation and automatic moves run away from the input tap’s main run loop. Every placement checks exact visible window identities and known minimum sizes; cancellation is checked between application messages. The final preview has live coverage for tiling, stacks, focus, automatic window lifecycle changes and Undo on the owner’s Mac, and the user confirmed scrolling and Space shortcuts remain immediate. Broader app/device compatibility and physical docking still need verification.
+
+DeskWisp independently implements this workflow and keeps its own identity. The [reference exploration and parity matrix](Design/SHOJI-REFERENCE.md) distinguishes documented Shoji behavior from DeskWisp’s implementation and remaining differences; this is not a claim of exact Shoji parity.
+
+## Saved layouts: start from your current desk
 
 1. Under **Apply to**, choose a monitor. Its number, name, workspace dimensions, and position appear together. **Identify displays** shows the corresponding number on each physical monitor.
 2. Click **Use current windows**. DeskWisp reads visible, resizable window positions on that display’s current Space, suggests the closest arrangement, and fills its slots. It excludes its own window, full-screen windows, minimized windows, and mostly covered windows. No windows move at this stage.
@@ -37,9 +57,9 @@ The destination is the chosen display's current Space. Source windows must be on
 
 Select your saved layout and its destination monitor, then enable **Restore when display reconnects**. While DeskWisp's tools are active, reconnecting that monitor restores the assigned windows even if undocking moved them onto the laptop screen. The setting is saved with the layout and starts off for existing layouts. The last selected layout is remembered across launches.
 
-DeskWisp waits for the display arrangement to settle for two seconds, then restores once. Temporarily unavailable windows get a bounded retry period of up to twelve seconds. Resolution changes and monitor renumbering alone do not trigger a restore. Pause, Undo, and a manual **Move & align** cancel pending automatic work. Launching DeskWisp or clicking Start tools does not move windows by itself.
+DeskWisp waits for the display arrangement to settle for two seconds, then restores once. Temporarily unavailable windows get a bounded retry period of up to twelve seconds. Resolution changes and monitor renumbering alone do not trigger a restore. Pause, Undo, and a manual **Move & align** cancel pending automatic work. Launching DeskWisp never moves windows. Start tools resumes automatic tiling only when you explicitly enabled that mode; saved-layout reconnect restoration remains a separate opt-in.
 
-One automatic layout can be selected per display. Enabling another for that display replaces the previous selection. If enabled layouts on connected displays share assigned apps, automatic restoration reports the conflict instead of moving the same windows back and forth. When multiple windows belong to an app, detect the intended windows first with **Use current windows**; DeskWisp will not guess. Reconnecting does not launch closed apps or switch Spaces.
+Saved reconnect restoration is suspended while automatic tiling is running so the two engines do not compete. One automatic saved layout can be selected per display. Enabling another for that display replaces the previous selection. If enabled layouts on connected displays share assigned apps, automatic restoration reports the conflict instead of moving the same windows back and forth. When multiple windows belong to an app, detect the intended windows first with **Use current windows**; DeskWisp will not guess. Reconnecting does not launch closed apps or switch Spaces.
 
 Leave the reconnect toggle off for manual control. **Move & align** works whenever the selected monitor is connected, regardless of the toggle or whether the mouse tools are paused.
 

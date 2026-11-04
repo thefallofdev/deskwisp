@@ -17,7 +17,7 @@ import Observation
     var message = "Your tools are active"
     var lastAction = "Your shortcuts are ready."
     var layoutMessage = "Move your assigned windows to their saved positions on the chosen display."
-    var layoutMode: LayoutPageMode = .singleWindow
+    var layoutMode: LayoutPageMode = .tiling
     var canUndoLayout = false
     var singleWindowChoices: [SingleWindowChoice] = [SingleWindowChoice(id: WindowReference(id: 1, pid: 1), name: "Safari")]
     var selectedWindow: WindowReference? = WindowReference(id: 1, pid: 1)
@@ -34,6 +34,25 @@ import Observation
     ]
     var targetName: String { "Display 2 · External Display" }
     let input = ShowcaseInput()
+    let tiling = TilingController(arranger: WindowArranger(), monitoring: false)
+
+    init() {
+        tiling.preferences.enabled = true
+        tiling.running = true
+        tiling.status = "Automatic tiling is on. New windows find their place on each display."
+        tiling.activeAppName = "Terminal"
+        tiling.activeAppPath = "/System/Applications/Utilities/Terminal.app"
+        tiling.windowChoices = [
+            TiledWindowChoice(id: WindowReference(id: 1, pid: 1), name: "Terminal", path: "/System/Applications/Utilities/Terminal.app", displayID: "demo-external", tile: 0, stackCount: 1, isFloating: false),
+            TiledWindowChoice(id: WindowReference(id: 2, pid: 2), name: "Calendar", path: "/System/Applications/Calendar.app", displayID: "demo-external", tile: 1, stackCount: 1, isFloating: false),
+            TiledWindowChoice(id: WindowReference(id: 3, pid: 3), name: "Notes", path: "/System/Applications/Notes.app", displayID: "demo-external", tile: 2, stackCount: 1, isFloating: false)
+        ]
+        tiling.setups = [
+            TilingSetup(name: "Daily desk", displays: [
+                TilingSetupDisplay(id: "demo-external", name: "External Display", settings: TilingScreenSettings(), tiles: [["/System/Applications/Utilities/Terminal.app"], ["/System/Applications/Calendar.app"], ["/System/Applications/Notes.app"]])
+            ])
+        ]
+    }
 
     // Actions are inert: the exporter renders the shipping views, not a running
     // controller. These signatures also catch drift in the view's dependencies.

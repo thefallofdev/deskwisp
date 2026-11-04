@@ -5,7 +5,9 @@ import AppKit
 // a same-named State macro, but does not ship its SwiftUIMacros compiler plugin.
 typealias ViewState<Value> = SwiftUI.State<Value>
 
-enum LayoutPageMode: String, CaseIterable { case singleWindow = "One window", saved = "Saved layouts" }
+enum LayoutPageMode: String, CaseIterable {
+    case tiling = "Tiling", setups = "Setups", saved = "Saved layouts", singleWindow = "One window"
+}
 
 enum ToolPage: String, CaseIterable, Identifiable {
     case mouse = "Mouse buttons", scrolling = "Scrolling", spaces = "Spaces", layouts = "Window layouts", screenshots = "Screenshots", general = "General"
@@ -288,7 +290,7 @@ struct RootView: View {
             setupNote
             SectionCaption(text: "Made to stay out of your way")
             Text("Settings live on this Mac. No account, analytics, or cloud service. Close this window and your tools remain in the menu bar.").font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(4)
-            Text("DeskWisp · Development preview 0.5").font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
+            Text("DeskWisp · Development preview 0.6").font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
         }
     }
 }
@@ -366,11 +368,14 @@ struct LayoutEditor: View {
         VStack(alignment: .leading, spacing: 18) {
             Picker("Layout task", selection: $model.layoutMode) {
                 ForEach(LayoutPageMode.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 320)
+            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 520)
+            if model.layoutMode == .tiling {
+                TilingDisplaySelector(model: model)
+            } else if model.layoutMode != .setups {
             Card {
                 HStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 9) {
-                        SectionCaption(text: "Apply to")
+                        SectionCaption(text: "Display")
                         Picker("Target display", selection: $model.targetDisplay) {
                             if !model.displays.contains(where: { $0.id == model.targetDisplay }) { Text("Display disconnected").tag(model.targetDisplay) }
                             ForEach(model.displays) { display in Text(display.label).tag(display.id) }
@@ -381,12 +386,18 @@ struct LayoutEditor: View {
                     DisplayMap(displays: model.displays, selected: $model.targetDisplay).frame(width: 165, height: 76)
                 }.padding(17)
             }
-            if model.layoutMode == .singleWindow { singleWindowEditor } else { savedLayoutEditor }
+            }
+            switch model.layoutMode {
+            case .tiling: TilingSettingsView(model: model)
+            case .setups: TilingSetupsView(controller: model.tiling)
+            case .singleWindow: singleWindowEditor
+            case .saved: savedLayoutEditor
+            }
         }
-        .onAppear { model.refreshSingleWindows() }
+        .onAppear { if model.layoutMode == .singleWindow { model.refreshSingleWindows() } }
         .onChange(of: model.targetDisplay) { _, _ in if model.layoutMode == .singleWindow { model.refreshSingleWindows() } }
         .onChange(of: model.layoutMode) { _, newMode in
-            if newMode == .singleWindow { model.refreshSingleWindows() } else { model.selectLayout() }
+            if newMode == .singleWindow { model.refreshSingleWindows() } else if newMode == .saved { model.selectLayout() }
         }
     }
     private var singleWindowEditor: some View {
@@ -510,6 +521,9 @@ struct LayoutEditor: View {
 struct LayoutActions: View {
     @Bindable var model: AppModel
     var body: some View {
+        if model.layoutMode == .tiling || model.layoutMode == .setups {
+            TilingActions(model: model)
+        } else {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
                 if model.layoutMode == .singleWindow {
@@ -525,6 +539,7 @@ struct LayoutActions: View {
             Text(model.layoutMessage).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 32).padding(.vertical, 15).background(Design.canvas)
             .overlay(alignment: .top) { Rectangle().fill(Design.line).frame(height: 1) }
+        }
     }
 }
 

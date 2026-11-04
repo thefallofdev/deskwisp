@@ -183,22 +183,24 @@ struct SingleWindowChoice: Identifiable {
         var retryable = false
         var attemptedMove = false
     }
-    private var originals: [Original] = []
+    var originals: [Original] = []
+    var learnedMinimums: [String: CGSize] = [:]
+    let tilingWorker = TilingAXWorker()
     var canUndo: Bool { !originals.isEmpty }
     private var primaryTop: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
-    private func flip(_ rect: CGRect) -> CGRect { CGRect(x: rect.minX, y: primaryTop - rect.maxY, width: rect.width, height: rect.height) }
-    private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    func flip(_ rect: CGRect) -> CGRect { CGRect(x: rect.minX, y: primaryTop - rect.maxY, width: rect.width, height: rect.height) }
+    func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success ? value : nil
     }
-    private func frame(of window: AXUIElement) -> CGRect? {
+    func frame(of window: AXUIElement) -> CGRect? {
         guard let position = attribute(window, kAXPositionAttribute), let size = attribute(window, kAXSizeAttribute),
               CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero; var dimensions = CGSize.zero
         guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return nil }
         return CGRect(origin: point, size: dimensions)
     }
-    private func set(_ window: AXUIElement, frame: CGRect) -> Bool {
+    func set(_ window: AXUIElement, frame: CGRect) -> Bool {
         var point = frame.origin; var size = frame.size
         guard let position = AXValueCreate(.cgPoint, &point), let dimensions = AXValueCreate(.cgSize, &size) else { return false }
         _ = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, dimensions)

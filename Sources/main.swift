@@ -6,13 +6,15 @@ import SwiftUI
     var window: NSWindow!
     var statusItem: NSStatusItem!
     var toggleItem: NSMenuItem!
+    let popover = NSPopover()
+    var statusMenu: NSMenu!
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         model = AppModel()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 870), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "DeskWisp"; window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 940, height: 750)
-        window.contentView = NSHostingView(rootView: RootView(model: model))
+        window.contentView = NSHostingView(rootView: RootView(model: model, initialPage: .layouts))
         window.center()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "wind", accessibilityDescription: "DeskWisp")
@@ -24,7 +26,16 @@ import SwiftUI
         menu.addItem(item("Undo layout", #selector(undoLayout)))
         menu.addItem(.separator())
         let quit = item("Quit DeskWisp", #selector(quit)); quit.keyEquivalent = "q"; menu.addItem(quit)
-        statusItem.menu = menu
+        statusMenu = menu
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePopover)
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: TilingMenuView(model: model) { [weak self] in
+            guard let self else { return }; self.popover.performClose(nil)
+            self.window.contentView = NSHostingView(rootView: RootView(model: self.model, initialPage: .layouts))
+            self.showWindow()
+        })
         let appMenu = NSMenu(); let appItem = NSMenuItem(); appItem.submenu = menu; appMenu.addItem(appItem)
         let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
         let editMenu = NSMenu(title: "Edit")
@@ -37,6 +48,17 @@ import SwiftUI
     }
     func item(_ title: String, _ action: Selector) -> NSMenuItem { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; return item }
     @objc func showWindow() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    @objc func togglePopover() {
+        guard let button = statusItem.button else { return }
+        if let event = NSApp.currentEvent, event.type == .rightMouseUp {
+            NSMenu.popUpContextMenu(statusMenu, with: event, for: button); return
+        }
+        if popover.isShown { popover.performClose(nil); return }
+        model.layoutMode = .tiling
+        if let display = model.displays.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) { model.targetDisplay = display.id }
+        model.tiling.refreshChoices()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
     @objc func toggle() { model.toggleActive() }
     @objc func applyLayout() { model.applyLayout() }
     @objc func undoLayout() { model.undoLayout() }

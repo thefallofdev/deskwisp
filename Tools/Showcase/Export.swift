@@ -22,23 +22,46 @@ import SwiftUI
         app.setActivationPolicy(.prohibited)
         app.applicationIconImage = NSImage(contentsOf: iconURL)
         app.applicationIconImage.setName(NSImage.applicationIconName)
-        let pages: [(ToolPage, String)] = [
-            (.layouts, "01-window-layouts"), (.mouse, "02-mouse-buttons"),
-            (.scrolling, "03-scrolling"), (.spaces, "04-instant-spaces"), (.screenshots, "05-screenshots")
+        let pages: [(ToolPage, String, LayoutPageMode?)] = [
+            (.layouts, "01-window-layouts", .tiling),
+            (.layouts, "01-window-layouts-compact", .tiling),
+            (.mouse, "02-mouse-buttons", nil),
+            (.scrolling, "03-scrolling", nil),
+            (.spaces, "04-instant-spaces", nil),
+            (.screenshots, "05-screenshots", nil),
+            (.layouts, "06-window-setups", .setups),
+            (.layouts, "07-saved-layouts", .saved),
+            (.layouts, "08-one-window", .singleWindow),
+            (.layouts, "09-tiling-menu", nil),
+            (.layouts, "10-layout-shortcuts", nil)
         ]
         for dark in [true, false] {
             let theme = dark ? "dark" : "light"
             let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
             app.appearance = appearance
-            for (page, name) in pages {
+            for (page, name, layoutMode) in pages {
+                if let filter = ProcessInfo.processInfo.environment["DESKWISP_SHOWCASE_FILTER"], !name.contains(filter) { continue }
                 let height: CGFloat = switch page {
-                case .layouts: 1120
+                case .layouts: name.hasSuffix("compact") ? 750 : 870
                 case .scrolling: 980
                 case .screenshots: 1000
                 default: 760
                 }
-                let size = CGSize(width: 1120, height: height)
-                let view = RootView(model: AppModel(), initialPage: page)
+                let size: CGSize
+                switch name {
+                case "09-tiling-menu": size = CGSize(width: 340, height: 650)
+                case "10-layout-shortcuts": size = CGSize(width: 680, height: 1040)
+                default: size = CGSize(width: name.hasSuffix("compact") ? 940 : 1060, height: height)
+                }
+                let model = AppModel()
+                if let layoutMode { model.layoutMode = layoutMode }
+                let content: AnyView
+                switch name {
+                case "09-tiling-menu": content = AnyView(TilingMenuView(model: model, onOpen: {}).frame(width: size.width, height: size.height, alignment: .top).background(Design.canvas))
+                case "10-layout-shortcuts": content = AnyView(ScrollView { TilingShortcutGuide(controller: model.tiling).padding(22) }.frame(width: size.width, height: size.height).background(Design.canvas))
+                default: content = AnyView(RootView(model: model, initialPage: page))
+                }
+                let view = content
                     .environment(\.colorScheme, dark ? .dark : .light)
                     .environment(\.controlActiveState, .key)
                     .environment(\.appearsActive, true)

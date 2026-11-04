@@ -21,11 +21,11 @@ The design applies principles from Emil Kowalski's public skill collection to a 
 - Setting rows group label, explanation, and control. Secondary detail stays beside the setting it explains.
 - Mouse triggers are readable; actions are editable menus. Defaults reflect the user's real mappings.
 - A layout is a saved value: name, arrangement, slot assignments, and spacing. Drag apps into slots or click a slot for a native file picker.
-- Window layouts open with a focused one-window action: choose a visible, adjustable window on the selected display, set an edge gap, apply, or Undo. Saved multi-window layouts live in a separate segment, with app assignment and reconnect restoration behind disclosures.
+- Window layouts open with four visual tiling families, an explicit display, capacity, proportions and spacing. Focus modes and automatic overflow controls follow; advanced appearance, exclusions and shortcuts live in disclosures. Setups, the existing saved-slot editor and one-window inset remain separate segments.
 - Slot contents adapt to compact rows; the preview responds directly to spacing and arrangement changes.
 - The sidebar gives access to real modules only. General settings explain the actual permissions and current input conflicts.
 - The status line describes current state without storing what the user types or which document they read.
-- Routine changes save locally immediately. Arranging windows is an explicit action with Undo.
+- Routine changes save locally immediately. Tile now is a one-shot action with Undo. Automatic tiling requires an explicit opt-in and active tools; Pause and Undo cancel queued work.
 
 ## Applied review
 
