@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6.3, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6.4, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -13,7 +13,7 @@ Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (p
 
 ## Start
 
-Open **DeskWisp.app**. Enable it in System Settings → Privacy & Security → **Device Control and Data Access**. Turn off Mac Mouse Fix and quit SpaceSnap / SpaceSnap Next, then click **Start tools**. DeskWisp checks for competing controllers before starting. Closing the window keeps the tools in the menu bar; Pause or Quit restores ordinary input.
+Open **DeskWisp.app** from this checkout; Spotlight may also list older builds and backups. Enable it in System Settings → Privacy & Security → **Device Control and Data Access**. Turn off Mac Mouse Fix and quit SpaceSnap / SpaceSnap Next, then click **Start tools**. DeskWisp checks for competing controllers before starting. Closing the window keeps the tools in the menu bar; Pause or Quit restores ordinary input.
 
 The app starts paused on each launch. Mouse and scrolling settings from SpaceSnap Next are imported on first use. The scrolling engine starts at the recommended Smooth preset; mouse mappings and scrolling direction are preserved. Existing apps and their settings remain intact.
 

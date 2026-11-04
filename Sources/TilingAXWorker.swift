@@ -36,6 +36,17 @@ enum TilingWindowEventPolicy {
     }
 }
 
+enum TilingPointerOcclusion {
+    struct Window {
+        let frame: CGRect
+        let isVisible: Bool
+        let ignoresMouseEvents: Bool
+    }
+    static func blocksExternalHitTest(at point: CGPoint, ownWindows: [Window]) -> Bool {
+        ownWindows.contains { $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(point) }
+    }
+}
+
 enum TilingReflowScheduling: Equatable {
     case ignore, afterCurrentPass, dispatch
     static func forced(running: Bool, applyingSetup: Bool, busy: Bool, alreadyQueued: Bool) -> Self {
@@ -452,14 +463,13 @@ final class TilingAXWorker: @unchecked Sendable {
         }
     }
 
-    func topmostReference(at point: CGPoint, ownPID: pid_t, interactiveOwnWindows: Set<UInt32>) async -> WindowReference? {
+    func topmostReference(at point: CGPoint, ownPID: pid_t) async -> WindowReference? {
         await withCheckedContinuation { continuation in
             pointerQueue.async {
                 let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
                 let top = info.first { item in
                     guard let pid = item[kCGWindowOwnerPID as String] as? NSNumber,
-                          let id = item[kCGWindowNumber as String] as? NSNumber,
-                          pid.int32Value != ownPID || interactiveOwnWindows.contains(id.uint32Value),
+                          pid.int32Value != ownPID,
                           (item[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
                           let bounds = item[kCGWindowBounds as String] as? [String: Any],
                           let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
@@ -1001,8 +1011,15 @@ extension WindowArranger {
     }
     func topmostReferenceForTiling(at point: CGPoint) async -> WindowReference? {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
-        let interactive = Set(NSApp.windows.filter { $0.isVisible && !$0.ignoresMouseEvents && $0.windowNumber > 0 }.map { UInt32($0.windowNumber) })
-        return await tilingWorker.topmostReference(at: CGPoint(x: point.x, y: top - point.y), ownPID: ProcessInfo.processInfo.processIdentifier, interactiveOwnWindows: interactive)
+        // AppKit window numbers are not CG window IDs. Conservatively keep
+        // automatic hover actions out of our visible interactive window frames.
+        guard !ownInterfaceBlocksExternalHitTest(at: point) else { return nil }
+        let reference = await tilingWorker.topmostReference(at: CGPoint(x: point.x, y: top - point.y), ownPID: ProcessInfo.processInfo.processIdentifier)
+        return ownInterfaceBlocksExternalHitTest(at: point) ? nil : reference
+    }
+    private func ownInterfaceBlocksExternalHitTest(at point: CGPoint) -> Bool {
+        let ownWindows = NSApp.windows.map { TilingPointerOcclusion.Window(frame: $0.frame, isVisible: $0.isVisible, ignoresMouseEvents: $0.ignoresMouseEvents) }
+        return TilingPointerOcclusion.blocksExternalHitTest(at: point, ownWindows: ownWindows)
     }
     func raiseForTiling(_ window: Window, activate: Bool = true, token: TilingCancellationToken? = nil) async {
         guard token?.isCancelled != true else { return }
