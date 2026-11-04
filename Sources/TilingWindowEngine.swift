@@ -11,6 +11,7 @@ extension WindowArranger {
         var refused: [WindowReference] = []
         var message: String
         var retryable = false
+        var placedFrames: [WindowReference: CGRect] = [:] // Verified AppKit coordinates.
     }
 
     func minimumSize(for window: Window) -> CGSize {

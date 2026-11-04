@@ -45,6 +45,68 @@ enum TilingReflowScheduling: Equatable {
     }
 }
 
+struct TilingReflowRequests {
+    enum Scope: Equatable {
+        case all, display(String)
+        var displayID: String? { if case .display(let id) = self { id } else { nil } }
+    }
+    private var pending: [Scope] = []
+    mutating func enqueue(displayID: String?) {
+        guard let displayID else { pending = [.all]; return }
+        guard !pending.contains(.all) else { return }
+        let request = Scope.display(displayID)
+        if !pending.contains(request) { pending.append(request) }
+    }
+    mutating func take() -> Scope? { pending.isEmpty ? nil : pending.removeFirst() }
+    mutating func cancel() { pending.removeAll() }
+}
+
+struct TilingPointerCapture {
+    private(set) var generation: UInt64 = 0
+    mutating func begin(ownInterface: Bool, busy: Bool = false) -> UInt64? {
+        invalidate()
+        return ownInterface || busy ? nil : generation
+    }
+    mutating func invalidate() { generation &+= 1 }
+    func accepts(_ generation: UInt64, buttonDown: Bool) -> Bool { self.generation == generation && buttonDown }
+    func isCurrent(_ generation: UInt64) -> Bool { self.generation == generation }
+}
+
+enum TilingMinimumLearning {
+    static func constrainedSize(before: CGRect, requested: CGRect, actual: CGRect, minimum: CGSize, screenSize: CGSize?) -> CGSize {
+        guard let screenSize, screenSize.width.isFinite, screenSize.height.isFinite else { return minimum }
+        func axis(before: CGFloat, requested: CGFloat, actual: CGFloat, minimum: CGFloat, available: CGFloat) -> CGFloat {
+            // A position-only change or an unchanged old full-height window
+            // is not evidence that the app accepted a resize and hit a limit.
+            guard before > requested + 4, actual < before - 4, actual > requested + 4,
+                  actual < available * 0.95 else { return minimum }
+            return max(minimum, actual)
+        }
+        return CGSize(width: axis(before: before.width, requested: requested.width, actual: actual.width, minimum: minimum.width, available: screenSize.width),
+                      height: axis(before: before.height, requested: requested.height, actual: actual.height, minimum: minimum.height, available: screenSize.height))
+    }
+    static func increased(_ current: CGSize, from previous: CGSize) -> Bool {
+        current.width > previous.width + 4 || current.height > previous.height + 4
+    }
+}
+
+enum TilingMinimumCache {
+    // v1 mixed actual app limits with unchanged pre-resize dimensions. Keep
+    // that derived cache untouched and relearn native/confirmed limits safely.
+    static let key = "TilingMinimums.v2"
+    static func load(from defaults: UserDefaults) -> [String: CGSize] {
+        guard let saved = defaults.dictionary(forKey: key) as? [String: [Double]] else { return [:] }
+        return saved.reduce(into: [:]) { result, entry in
+            let (path, size) = entry
+            guard size.count == 2, size.allSatisfy({ $0.isFinite && $0 >= 0 && $0 < 20000 }) else { return }
+            result[path] = CGSize(width: size[0], height: size[1])
+        }
+    }
+    static func save(_ minimums: [String: CGSize], to defaults: UserDefaults) {
+        defaults.set(minimums.mapValues { [Double($0.width), Double($0.height)] }, forKey: key)
+    }
+}
+
 enum TilingStackPresentation {
     static func recording(_ reference: WindowReference, in previous: [[WindowReference]]) -> [[WindowReference]] {
         var stacks = previous
@@ -85,6 +147,61 @@ struct TilingMutationPolicy {
     }
 }
 
+enum TilingTerminalQuantization {
+    struct RecoveryPlan: Equatable {
+        let originalTile: CGRect
+        let initialActual: CGRect
+        let finalRequest: CGRect
+        let interior: CGRect?
+        let minimum: CGSize
+
+        func acceptsInterior(_ actual: CGRect, path: String) -> Bool {
+            guard let interior, TilingTerminalQuantization.bounded(actual, requested: interior, path: path),
+                  TilingTerminalQuantization.withinTile(actual, requested: originalTile, minimum: minimum, path: path) else { return false }
+            let widthShrinks = interior.width < finalRequest.width - 4
+            let heightShrinks = interior.height < finalRequest.height - 4
+            return (widthShrinks ? actual.width < finalRequest.width - 4 : abs(actual.width - finalRequest.width) <= 4) &&
+                (heightShrinks ? actual.height < finalRequest.height - 4 : abs(actual.height - finalRequest.height) <= 4)
+        }
+    }
+    static let applicationPath = "/System/Applications/Utilities/Terminal.app"
+    static func isTerminal(_ path: String) -> Bool {
+        URL(fileURLWithPath: path).standardizedFileURL.path == applicationPath
+    }
+    static func bounded(_ actual: CGRect, requested: CGRect, path: String) -> Bool {
+        guard isTerminal(path), [actual.minX, actual.minY, actual.width, actual.height,
+              requested.minX, requested.minY, requested.width, requested.height].allSatisfy(\.isFinite),
+              actual.width > 0, actual.height > 0, requested.width > 0, requested.height > 0 else { return false }
+        return abs(actual.minX - requested.minX) <= 4 && abs(actual.minY - requested.minY) <= 4 &&
+            abs(actual.width - requested.width) <= 20 && abs(actual.height - requested.height) <= 20
+    }
+    static func fits(_ actual: CGRect, requested: CGRect, minimum: CGSize, path: String) -> Bool {
+        bounded(actual, requested: requested, path: path) && withinTile(actual, requested: requested, minimum: minimum, path: path)
+    }
+    private static func withinTile(_ actual: CGRect, requested: CGRect, minimum: CGSize, path: String) -> Bool {
+        isTerminal(path) && minimum.width.isFinite && minimum.height.isFinite && minimum.width > 0 && minimum.height > 0 &&
+            abs(actual.minX - requested.minX) <= 4 && abs(actual.minY - requested.minY) <= 4 &&
+            actual.width >= minimum.width && actual.height >= minimum.height &&
+            actual.width <= requested.width + 4 && actual.height <= requested.height + 4 &&
+            actual.maxX <= requested.maxX + 4 && actual.maxY <= requested.maxY + 4
+    }
+    static func smallerRequest(actual: CGRect, requested: CGRect, minimum: CGSize, path: String) -> CGRect? {
+        guard bounded(actual, requested: requested, path: path), minimum.width.isFinite, minimum.height.isFinite,
+              minimum.width > 0, minimum.height > 0,
+              requested.width >= minimum.width, requested.height >= minimum.height else { return nil }
+        var smaller = requested
+        if actual.width > requested.width + 4 { smaller.size.width = max(minimum.width, min(requested.width - 5, actual.width - 20)) }
+        if actual.height > requested.height + 4 { smaller.size.height = max(minimum.height, min(requested.height - 5, actual.height - 20)) }
+        guard requested.width - smaller.width > 4 || requested.height - smaller.height > 4 else { return nil }
+        return smaller
+    }
+    static func recoveryPlan(actual: CGRect, requested: CGRect, minimum: CGSize, path: String) -> RecoveryPlan? {
+        guard let finalRequest = smallerRequest(actual: actual, requested: requested, minimum: minimum, path: path) else { return nil }
+        let interior = TilingShrinkRecovery.intermediateFrame(before: actual, requested: finalRequest, actual: actual, minimum: minimum)
+        return RecoveryPlan(originalTile: requested, initialActual: actual, finalRequest: finalRequest, interior: interior, minimum: minimum)
+    }
+}
+
 // A single old frame is not evidence of an app's minimum size. Wait for the
 // requested frame, or for repeated geometry that remains stable at the bounded
 // deadline. AX errors are considered separately from the observed geometry.
@@ -95,10 +212,15 @@ struct TilingFrameSettlement {
     private var changedAt = 0.0
     private var stableSamples = 0
     let target: CGRect
-    init(target: CGRect) { self.target = target }
+    private let path: String
+    private let terminalMinimum: CGSize?
+    private let terminalInterior: TilingTerminalQuantization.RecoveryPlan?
+    init(target: CGRect, path: String = "", terminalMinimum: CGSize? = nil, terminalInterior: TilingTerminalQuantization.RecoveryPlan? = nil) {
+        self.target = target; self.path = path; self.terminalMinimum = terminalMinimum; self.terminalInterior = terminalInterior
+    }
 
     mutating func observe(_ frame: CGRect?, elapsed: TimeInterval) -> Decision {
-        if let frame, Self.matches(frame, target) { latest = frame; return .matched }
+        if let frame, Self.matches(frame, target), terminalInterior.map({ $0.acceptsInterior(frame, path: path) }) ?? true { latest = frame; return .matched }
         if let frame, let latest, Self.matches(frame, latest, tolerance: 1) { stableSamples += 1 }
         else { changedAt = elapsed; stableSamples = frame == nil ? 0 : 1 }
         latest = frame
@@ -106,11 +228,66 @@ struct TilingFrameSettlement {
         return finish(elapsed: elapsed)
     }
     func finish(elapsed: TimeInterval) -> Decision {
-        return stableSamples >= 3 && elapsed - changedAt >= 0.08 ? .stableMismatch : .unconfirmed
+        guard stableSamples >= 3 && elapsed - changedAt >= 0.08 else { return .unconfirmed }
+        if let terminalInterior { return latest.map { terminalInterior.acceptsInterior($0, path: path) } == true ? .matched : .stableMismatch }
+        if let terminalMinimum, let latest,
+           TilingTerminalQuantization.fits(latest, requested: target, minimum: terminalMinimum, path: path) { return .matched }
+        return .stableMismatch
     }
     private static func matches(_ first: CGRect, _ second: CGRect, tolerance: CGFloat = 4) -> Bool {
         abs(first.minX - second.minX) <= tolerance && abs(first.minY - second.minY) <= tolerance &&
             abs(first.width - second.width) <= tolerance && abs(first.height - second.height) <= tolerance
+    }
+}
+
+enum TilingShrinkRecovery {
+    static func intermediateFrame(before: CGRect, requested: CGRect, actual: CGRect, minimum: CGSize) -> CGRect? {
+        guard [before.minX, before.minY, before.width, before.height,
+               requested.minX, requested.minY, requested.width, requested.height,
+               actual.minX, actual.minY, actual.width, actual.height, minimum.width, minimum.height].allSatisfy(\.isFinite),
+              before.width > 0, before.height > 0, actual.width > 0, actual.height > 0,
+              minimum.width > 0, minimum.height > 0,
+              requested.width >= minimum.width, requested.height >= minimum.height else { return nil }
+        func insetAxis(before: CGFloat, requested: CGFloat, actual: CGFloat, minimum: CGFloat) -> CGFloat {
+            guard before > requested + 4, abs(actual - before) <= 4 else { return requested }
+            let smaller = max(minimum, requested - 64)
+            return requested - smaller > 4 ? smaller : requested
+        }
+        let size = CGSize(width: insetAxis(before: before.width, requested: requested.width, actual: actual.width, minimum: minimum.width),
+                          height: insetAxis(before: before.height, requested: requested.height, actual: actual.height, minimum: minimum.height))
+        guard size != requested.size else { return nil }
+        // Keep the requested top/left edge. Moving only its far edge inward
+        // releases a small shrink that macOS kept attached to a display edge.
+        return CGRect(origin: requested.origin, size: size)
+    }
+}
+
+enum TilingPlacementFailure: Equatable {
+    case cancelled, minimum(CGSize), unsupported, unconfirmed
+
+    var refusesWindow: Bool {
+        switch self {
+        case .minimum, .unsupported: return true
+        case .cancelled, .unconfirmed: return false
+        }
+    }
+    var retryable: Bool { self == .unconfirmed }
+
+    static func classify(settlement: TilingFrameSettlement.Decision, before: CGRect, requested: CGRect,
+                         actual: CGRect?, minimum: CGSize, screenSize: CGSize?, writesAccepted: Bool,
+                         permanentFailure: Bool, unavailable: Bool, cancelled: Bool, path: String = "") -> Self {
+        guard !cancelled else { return .cancelled }
+        if settlement == .stableMismatch, writesAccepted, !unavailable, let actual {
+            if TilingTerminalQuantization.bounded(actual, requested: requested, path: path) {
+                return permanentFailure ? .unsupported : .unconfirmed
+            }
+            let constrained = TilingMinimumLearning.constrainedSize(before: before, requested: requested, actual: actual,
+                                                                   minimum: minimum, screenSize: screenSize)
+            // Stable geometry can still be an unchanged old size or a native
+            // transition. Only an observed axis clamp establishes a new limit.
+            if TilingMinimumLearning.increased(constrained, from: minimum) { return .minimum(constrained) }
+        }
+        return permanentFailure ? .unsupported : .unconfirmed
     }
 }
 
@@ -154,6 +331,7 @@ final class TilingAXWorker: @unchecked Sendable {
     struct PlacementSnapshot: @unchecked Sendable {
         let window: WindowSnapshot
         let frame: CGRect // Accessibility coordinates.
+        var screenSize: CGSize? = nil
     }
     struct ScanResult: @unchecked Sendable {
         var windows: [WindowSnapshot] = []
@@ -167,9 +345,15 @@ final class TilingAXWorker: @unchecked Sendable {
         var minimums: [String: CGSize] = [:]
         var message = "The visible windows changed. Try arranging again."
         var retryable = false
+        var placedFrames: [WindowReference: CGRect] = [:] // Verified AX coordinates, including unchanged windows.
+        func appKitPlacedFrames(primaryTop: CGFloat) -> [WindowReference: CGRect] {
+            guard succeeded else { return [:] }
+            return placedFrames.mapValues { CGRect(x: $0.minX, y: primaryTop - $0.maxY, width: $0.width, height: $0.height) }
+        }
     }
 
     private let queue = DispatchQueue(label: "local.deskwisp.tiling-accessibility", qos: .userInitiated)
+    private let pointerQueue = DispatchQueue(label: "local.deskwisp.pointer-hit-test", qos: .userInitiated)
     func prepareForManualLayout() async {
         await withCheckedContinuation { continuation in
             queue.async { _ = self.mutations.beginMutation(); continuation.resume() }
@@ -270,7 +454,7 @@ final class TilingAXWorker: @unchecked Sendable {
 
     func topmostReference(at point: CGPoint, ownPID: pid_t, interactiveOwnWindows: Set<UInt32>) async -> WindowReference? {
         await withCheckedContinuation { continuation in
-            queue.async {
+            pointerQueue.async {
                 let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
                 let top = info.first { item in
                     guard let pid = item[kCGWindowOwnerPID as String] as? NSNumber,
@@ -374,11 +558,21 @@ final class TilingAXWorker: @unchecked Sendable {
         defer { restoreEnhancedUI(&enhancedUI) }
         var attempted: [OriginalSnapshot] = []
         for (index, placement) in placements.enumerated() {
-            if nearlyEqual(before[index].frame, placement.frame) { continue }
+            if nearlyEqual(before[index].frame, placement.frame) {
+                result.placedFrames[placement.window.reference] = before[index].frame
+                continue
+            }
+            let minimum = result.minimums[placement.window.path] ?? CGSize(width: 100, height: 80)
             attempted.append(before[index])
             var write = set(placement.window.element, reference: placement.window.reference, frame: placement.frame, token: token)
             attempted[attempted.count - 1].commandedFrame = write.commandedFrame
-            var settlement = settle(placement.window, target: placement.frame, token: token)
+            var settlement = settle(placement.window, target: placement.frame, token: token, terminalMinimum: write.permitsTerminalQuantization ? minimum : nil)
+            var recoveryDiagnostic = ""
+            var recoveryAttempted = false
+            var recoveryUnconfirmed = false
+            var recoveryOwnershipLost = false
+            var classificationBefore = before[index].frame
+            var terminalMismatch = false
             if settlement.decision != .matched, write.finalSize == .success,
                let actual = settlement.actual, !token.isCancelled,
                abs(actual.width - placement.frame.width) <= 4, abs(actual.height - placement.frame.height) <= 4 {
@@ -386,32 +580,83 @@ final class TilingAXWorker: @unchecked Sendable {
                 // old size. Correct position once with the size now verified.
                 write.positionRepair = repairPosition(placement.window, target: placement.frame, expected: actual, token: token)
                 if write.positionRepair == .success { attempted[attempted.count - 1].commandedFrame = placement.frame }
-                if write.positionRepair != nil { settlement = settle(placement.window, target: placement.frame, token: token) }
+                if write.positionRepair != nil { settlement = settle(placement.window, target: placement.frame, token: token, terminalMinimum: write.permitsTerminalQuantization ? minimum : nil) }
             }
-            guard settlement.decision == .matched, !token.isCancelled else {
-                let confirmedConstraint = settlement.decision == .stableMismatch && write.accepted && !settlement.unavailable
-                if !token.isCancelled, confirmedConstraint, let actual = settlement.actual,
-                   !nearlyEqual(actual, before[index].frame) {
-                    var minimum = result.minimums[placement.window.path] ?? CGSize(width: 100, height: 80)
-                    if actual.width > placement.frame.width + 4 && actual.width < (screenSizes.map(\.width).max() ?? .infinity) * 0.95 { minimum.width = max(minimum.width, actual.width) }
-                    if actual.height > placement.frame.height + 4 && actual.height < (screenSizes.map(\.height).max() ?? .infinity) * 0.95 { minimum.height = max(minimum.height, actual.height) }
+            if settlement.decision == .stableMismatch, write.accepted, !write.hasPermanentFailure, !settlement.unavailable, !token.isCancelled,
+               let actual = settlement.actual, TilingTerminalQuantization.bounded(actual, requested: placement.frame, path: placement.window.path) {
+                terminalMismatch = true
+                if let plan = TilingTerminalQuantization.recoveryPlan(actual: actual, requested: placement.frame, minimum: minimum, path: placement.window.path) {
+                    recoveryAttempted = true
+                    let repair = recoverTerminalCells(placement.window, plan: plan, token: token)
+                    write.terminalSizeRepair = repair.sizeStatus
+                    if let commanded = repair.commandedFrame { attempted[attempted.count - 1].commandedFrame = commanded }
+                    settlement = repair.settlement
+                    recoveryOwnershipLost = repair.ownershipLost
+                    recoveryDiagnostic = repair.diagnostic
+                }
+            }
+            let initialFailure = TilingPlacementFailure.classify(settlement: settlement.decision, before: before[index].frame,
+                requested: placement.frame, actual: settlement.actual,
+                minimum: result.minimums[placement.window.path] ?? CGSize(width: 100, height: 80), screenSize: placement.screenSize,
+                writesAccepted: write.accepted, permanentFailure: write.hasPermanentFailure,
+                unavailable: settlement.unavailable, cancelled: token.isCancelled, path: placement.window.path)
+            if !terminalMismatch, initialFailure == .unconfirmed, settlement.decision == .stableMismatch, write.accepted, !settlement.unavailable, !token.isCancelled,
+               let actual = settlement.actual,
+               let intermediate = TilingShrinkRecovery.intermediateFrame(before: before[index].frame, requested: placement.frame,
+                    actual: actual, minimum: result.minimums[placement.window.path] ?? CGSize(width: 100, height: 80)) {
+                // One bounded inward shrink followed by the exact target can
+                // release a sticky far edge. Intermediate reads never learn a
+                // minimum, and every write retains its cancellation ownership.
+                recoveryAttempted = true
+                let intermediateWrite = set(placement.window.element, reference: placement.window.reference, frame: intermediate, token: token, expectedFrame: actual)
+                if let commanded = intermediateWrite.commandedFrame { attempted[attempted.count - 1].commandedFrame = commanded }
+                let intermediateSettlement = settle(placement.window, target: intermediate, token: token, terminalMinimum: intermediateWrite.permitsTerminalQuantization ? minimum : nil)
+                if intermediateSettlement.decision == .matched, let verified = intermediateSettlement.actual { attempted[attempted.count - 1].commandedFrame = verified }
+                recoveryDiagnostic = " Shrink recovery requested \(frameDescription(intermediate)); observed \(intermediateSettlement.actual.map(frameDescription) ?? "unavailable"). AX \(intermediateWrite.statusDescription)."
+                if intermediateSettlement.decision == .matched, let verified = intermediateSettlement.actual, !token.isCancelled {
+                    classificationBefore = verified
+                    write = set(placement.window.element, reference: placement.window.reference, frame: placement.frame, token: token, expectedFrame: verified)
+                    if let commanded = write.commandedFrame { attempted[attempted.count - 1].commandedFrame = commanded }
+                    settlement = settle(placement.window, target: placement.frame, token: token, terminalMinimum: write.permitsTerminalQuantization ? minimum : nil)
+                    recoveryOwnershipLost = write.ownershipLost && settlement.decision != .matched
+                } else {
+                    recoveryUnconfirmed = true
+                    recoveryOwnershipLost = intermediateWrite.ownershipLost
+                    settlement = SettlementResult(decision: .unconfirmed, actual: intermediateSettlement.actual, unavailable: intermediateSettlement.unavailable)
+                }
+            }
+            if settlement.decision == .matched, let verified = settlement.actual { attempted[attempted.count - 1].commandedFrame = verified }
+            guard settlement.decision == .matched, let verified = settlement.actual, !token.isCancelled else {
+                let failure: TilingPlacementFailure = recoveryOwnershipLost ? .cancelled : TilingPlacementFailure.classify(settlement: terminalMismatch ? .unconfirmed : settlement.decision, before: classificationBefore,
+                    requested: placement.frame, actual: settlement.actual,
+                    minimum: result.minimums[placement.window.path] ?? CGSize(width: 100, height: 80), screenSize: placement.screenSize,
+                    writesAccepted: write.accepted, permanentFailure: !recoveryUnconfirmed && write.hasPermanentFailure,
+                    unavailable: settlement.unavailable, cancelled: token.isCancelled, path: placement.window.path)
+                if !token.isCancelled, case .minimum(let minimum) = failure {
                     result.minimums[placement.window.path] = minimum
                 }
-                if !token.isCancelled, confirmedConstraint || write.hasPermanentFailure { result.refused = [placement.window.reference] }
-                _ = rollback(attempted, preservingManualChanges: token.isCancelled)
-                result.retryable = !token.isCancelled && !confirmedConstraint && !write.hasPermanentFailure
+                if !token.isCancelled, failure.refusesWindow { result.refused = [placement.window.reference] }
+                let restored = rollback(attempted, preservingManualChanges: token.isCancelled || recoveryAttempted)
+                result.retryable = !token.isCancelled && failure.retryable && (!recoveryAttempted || restored)
                 if token.isCancelled { result.message = "Arranging cancelled. Previous positions were restored where visible." }
+                else if recoveryOwnershipLost { result.message = "\(appName(placement.window.path)) changed during shrink recovery. Its current position was preserved.\(recoveryDiagnostic)" }
                 else {
-                    let reason = confirmedConstraint ? "kept a different size or position" : write.hasPermanentFailure ? "does not support this adjustment" : "did not confirm the adjustment in time"
+                    let reason: String
+                    switch failure {
+                    case .minimum: reason = "reached a confirmed minimum size"
+                    case .unsupported: reason = "does not support this adjustment"
+                    case .cancelled, .unconfirmed: reason = "did not confirm the adjustment in time"
+                    }
                     let actual = settlement.actual.map(frameDescription) ?? "unavailable"
                     let enhancedState = enhancedUI.first { $0.pid == placement.window.reference.pid }?.diagnostic ?? "not read"
-                    result.message = "\(appName(placement.window.path)) \(reason). Requested \(frameDescription(placement.frame)); observed \(actual). AX \(write.statusDescription). Enhanced UI \(enhancedState). Previous positions were restored where visible." + (result.refused.isEmpty ? " Retile can retry." : " This window will stay floating.")
+                    result.message = "\(appName(placement.window.path)) \(reason). Requested \(frameDescription(placement.frame)); observed \(actual). AX \(write.statusDescription). Enhanced UI \(enhancedState).\(recoveryDiagnostic) Previous positions were restored where visible." + (result.refused.isEmpty ? " Retile can retry." : " This window will stay floating.")
                 }
                 return result
             }
             // Geometry is authoritative even if a short AX message timeout
             // reported failure after the app had already accepted the change.
-            attempted[attempted.count - 1].commandedFrame = placement.frame
+            attempted[attempted.count - 1].commandedFrame = verified
+            result.placedFrames[placement.window.reference] = verified
         }
         guard !token.isCancelled else {
             _ = rollback(attempted, preservingManualChanges: true)
@@ -504,16 +749,21 @@ final class TilingAXWorker: @unchecked Sendable {
         var position: AXError?
         var finalSize: AXError?
         var positionRepair: AXError?
+        var terminalSizeRepair: AXError?
         var commandedFrame: CGRect?
-        var accepted: Bool { (position == .success || positionRepair == .success) && finalSize == .success }
+        var ownershipLost = false
+        var accepted: Bool { (position == .success || positionRepair == .success) && finalSize == .success && (terminalSizeRepair == nil || terminalSizeRepair == .success) }
+        var permitsTerminalQuantization: Bool { !hasPermanentFailure && (terminalSizeRepair == nil || terminalSizeRepair == .success) && [initialSize, finalSize, terminalSizeRepair].contains { $0 == .success } }
         var hasPermanentFailure: Bool {
+            // A rejected optional cell request does not establish that the
+            // original, already accepted tile adjustment is unsupported.
             [initialSize, position, finalSize, positionRepair].contains { error in
                 guard let error else { return false }
                 return [.attributeUnsupported, .notImplemented, .illegalArgument].contains(error)
             }
         }
         var statusDescription: String {
-            "size \(describe(initialSize)), move \(describe(position)), resize \(describe(finalSize))" + (positionRepair.map { ", corrective move \(describe($0))" } ?? "")
+            "size \(describe(initialSize)), move \(describe(position)), resize \(describe(finalSize))" + (positionRepair.map { ", corrective move \(describe($0))" } ?? "") + (terminalSizeRepair.map { ", cell resize \(describe($0))" } ?? "")
         }
         private func describe(_ error: AXError?) -> String {
             guard let error else { return "not sent" }
@@ -533,7 +783,10 @@ final class TilingAXWorker: @unchecked Sendable {
         var result = WriteResult()
         func canWrite() -> Bool {
             guard token?.isCancelled != true, self.reference(for: element) == reference, visibleReferences().contains(reference) else { return false }
-            if let expected { return self.frame(of: element).map { TilingMutationPolicy.frameIsUnchanged($0, lastCommanded: expected) } == true }
+            if let expected, self.frame(of: element).map({ TilingMutationPolicy.frameIsUnchanged($0, lastCommanded: expected) }) != true {
+                result.ownershipLost = true
+                return false
+            }
             return true
         }
         guard valid(frame), canWrite(), var commanded = self.frame(of: element) else { return result }
@@ -567,14 +820,67 @@ final class TilingAXWorker: @unchecked Sendable {
         guard let position = AXValueCreate(.cgPoint, &point), !token.isCancelled else { return nil }
         return AXUIElementSetAttributeValue(window.element, kAXPositionAttribute as CFString, position)
     }
+    private struct SizeRepairResult {
+        var status: AXError?
+        var commandedFrame: CGRect?
+        var ownershipLost = false
+    }
+    private static func repairTerminalSize(_ window: WindowSnapshot, target: CGRect, expected: CGRect, token: TilingCancellationToken) -> SizeRepairResult {
+        var result = SizeRepairResult()
+        guard TilingTerminalQuantization.isTerminal(window.path), !token.isCancelled, valid(target),
+              visibleReferences().contains(window.reference), reference(for: window.element) == window.reference,
+              let current = frame(of: window.element) else { return result }
+        guard TilingMutationPolicy.frameIsUnchanged(current, lastCommanded: expected) else { result.ownershipLost = true; return result }
+        var size = target.size
+        guard let dimensions = AXValueCreate(.cgSize, &size), !token.isCancelled else { return result }
+        result.status = AXUIElementSetAttributeValue(window.element, kAXSizeAttribute as CFString, dimensions)
+        if result.status == .success { result.commandedFrame = CGRect(origin: current.origin, size: size) }
+        return result
+    }
+    private struct TerminalRecoveryResult {
+        var settlement: SettlementResult
+        var sizeStatus: AXError?
+        var commandedFrame: CGRect?
+        var ownershipLost = false
+        var diagnostic = ""
+    }
+    private static func recoverTerminalCells(_ window: WindowSnapshot, plan: TilingTerminalQuantization.RecoveryPlan, token: TilingCancellationToken) -> TerminalRecoveryResult {
+        var result = TerminalRecoveryResult(settlement: SettlementResult(decision: .unconfirmed, actual: plan.initialActual))
+        var expected = plan.initialActual
+        if let interior = plan.interior {
+            // Detach the far edge before selecting a final whole text cell.
+            // Only axes being repaired need verified inward progress.
+            let repair = repairTerminalSize(window, target: interior, expected: expected, token: token)
+            result.sizeStatus = repair.status
+            if let commanded = repair.commandedFrame { result.commandedFrame = commanded }
+            let inward = settle(window, target: interior, token: token, terminalInterior: plan)
+            if repair.status == .success, !repair.ownershipLost, inward.decision == .matched, let verified = inward.actual { result.commandedFrame = verified }
+            result.diagnostic = " Terminal interior requested \(frameDescription(interior)); observed \(inward.actual.map(frameDescription) ?? "unavailable")."
+            guard repair.status == .success, !repair.ownershipLost, inward.decision == .matched, let verified = inward.actual, !token.isCancelled else {
+                result.settlement = SettlementResult(decision: .unconfirmed, actual: inward.actual, unavailable: inward.unavailable)
+                result.ownershipLost = repair.ownershipLost
+                return result
+            }
+            expected = verified
+        }
+        let repair = repairTerminalSize(window, target: plan.finalRequest, expected: expected, token: token)
+        result.sizeStatus = repair.status
+        if let commanded = repair.commandedFrame { result.commandedFrame = commanded }
+        let final = settle(window, target: plan.originalTile, token: token, terminalMinimum: repair.status == .success ? plan.minimum : nil)
+        if !repair.ownershipLost, final.decision == .matched, let verified = final.actual { result.commandedFrame = verified }
+        result.ownershipLost = repair.ownershipLost
+        result.settlement = repair.ownershipLost ? SettlementResult(decision: .unconfirmed, actual: final.actual, unavailable: final.unavailable) : final
+        result.diagnostic += " Terminal cell request \(frameDescription(plan.finalRequest)); observed \(final.actual.map(frameDescription) ?? "unavailable")."
+        return result
+    }
     private struct SettlementResult {
         var decision: TilingFrameSettlement.Decision
         var actual: CGRect?
         var unavailable = false
     }
-    private static func settle(_ window: WindowSnapshot, target: CGRect, token: TilingCancellationToken?) -> SettlementResult {
+    private static func settle(_ window: WindowSnapshot, target: CGRect, token: TilingCancellationToken?, terminalMinimum: CGSize? = nil, terminalInterior: TilingTerminalQuantization.RecoveryPlan? = nil) -> SettlementResult {
         let started = ProcessInfo.processInfo.systemUptime
-        var settlement = TilingFrameSettlement(target: target)
+        var settlement = TilingFrameSettlement(target: target, path: window.path, terminalMinimum: terminalMinimum, terminalInterior: terminalInterior)
         defer { AXUIElementSetMessagingTimeout(window.element, 0.15) }
         while true {
             let remaining = TilingFrameSettlement.maximumWait - (ProcessInfo.processInfo.systemUptime - started)
@@ -662,8 +968,10 @@ extension WindowArranger {
     }
     func placeForTiling(_ placements: [Placement], preservingUndo: Bool = true, captureUndo: Bool = true, token: TilingCancellationToken) async -> PlacementResult {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let screens = NSScreen.screens
         let snapshot = placements.map { placement in
-            TilingAXWorker.PlacementSnapshot(window: tilingSnapshot(placement.window), frame: CGRect(x: placement.frame.minX, y: top - placement.frame.maxY, width: placement.frame.width, height: placement.frame.height))
+            let screen = screens.first { LayoutDetection.belongs(placement.frame, to: $0.frame, allScreens: screens.map(\.frame)) }
+            return TilingAXWorker.PlacementSnapshot(window: tilingSnapshot(placement.window), frame: CGRect(x: placement.frame.minX, y: top - placement.frame.maxY, width: placement.frame.width, height: placement.frame.height), screenSize: screen?.visibleFrame.size)
         }
         let result = await tilingWorker.place(snapshot, learned: learnedMinimums, screenSizes: NSScreen.screens.map { $0.visibleFrame.size }, token: token)
         mergeTilingMinimums(result.minimums)
@@ -675,7 +983,7 @@ extension WindowArranger {
             if !preservingUndo { originals.removeAll() }
             originals += result.originals.filter { old in !originals.contains { $0.reference == old.reference } }.map { .init(window: $0.element, reference: $0.reference, frame: $0.frame) }
         }
-        return .init(succeeded: result.succeeded, refused: result.refused, message: result.message, retryable: result.retryable)
+        return .init(succeeded: result.succeeded, refused: result.refused, message: result.message, retryable: result.retryable, placedFrames: result.appKitPlacedFrames(primaryTop: top))
     }
     func undoForTiling() async -> String {
         guard !originals.isEmpty else { return "No layout to undo yet." }

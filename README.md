@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6.2, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6.3, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -21,7 +21,7 @@ This build is locally signed. Rebuilding can invalidate its macOS permission ent
 
 ## Window layouts: arrange automatically
 
-The default **Tiling** page and menu-bar popover follow Shoji’s four-layout workflow. Choose a display, Grid / Columns / Rows / Side, a window capacity, the main window’s share and spacing. The preview responds immediately. Portrait and ultrawide displays adapt their geometry; settings are remembered per display, Space and orientation.
+The default **Tiling** page and menu-bar popover follow Shoji’s four-layout workflow. Choose a display, Grid / Columns / Rows / Side, a window capacity, the main window’s share and spacing. The preview responds immediately. While you adjust spacing, placements finish in order and then apply the latest value on the selected display, preserving app-to-tile assignments. Portrait and ultrawide displays adapt their geometry; settings are remembered per display, Space and orientation.
 
 **Tile now** arranges the current visible windows once. For ongoing arrangement, turn on **Automatic tiling** and start DeskWisp’s tools. New windows get a tile; when full, they stack in the active tile or float according to your overflow choice. Closing or minimizing a window lets the remaining windows reflow. Explicit Pause and Undo cancel queued moves. App launch remains paused and never moves windows by itself.
 

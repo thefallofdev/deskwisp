@@ -103,6 +103,66 @@ import Foundation
     #expect(settlement.observe(target, elapsed: 0) == .matched)
 }
 
+@Test func unchangedFullHeightAfterSpacingWritesIsRetryableWithoutRefusingTheWindow() {
+    let target = CGRect(x: 959, y: -1044, width: 951, height: 1038)
+    let old = CGRect(x: 953, y: -1050, width: 963, height: 1050)
+    let unchangedHeight = CGRect(x: 959, y: -1044, width: 951, height: 1050)
+    // The live Notes failure accepted the narrower width and new position,
+    // but reported its old height through the whole settling deadline.
+    for before in [old, unchangedHeight] {
+        var settlement = TilingFrameSettlement(target: target)
+        for elapsed in [0.0, 0.10, 0.20] { #expect(settlement.observe(unchangedHeight, elapsed: elapsed) == .pending) }
+        let decision = settlement.observe(unchangedHeight, elapsed: 0.30)
+        #expect(decision == .stableMismatch)
+        let failure = TilingPlacementFailure.classify(settlement: decision, before: before, requested: target,
+            actual: settlement.latest, minimum: CGSize(width: 701, height: 80), screenSize: CGSize(width: 1920, height: 1050),
+            writesAccepted: true, permanentFailure: false, unavailable: false, cancelled: false)
+        #expect(failure == .unconfirmed)
+        #expect(failure.retryable)
+        #expect(!failure.refusesWindow)
+    }
+}
+
+@Test func aSettledPerAxisClampConfirmsTheNewMinimumWhilePositionOnlyMismatchDoesNot() {
+    let target = CGRect(x: 20, y: 20, width: 600, height: 400)
+    let old = CGRect(x: 100, y: 100, width: 1200, height: 900)
+    let clamped = CGRect(x: 20, y: 20, width: 701, height: 575)
+    let failure = TilingPlacementFailure.classify(settlement: .stableMismatch, before: old, requested: target,
+        actual: clamped, minimum: CGSize(width: 100, height: 80), screenSize: CGSize(width: 1920, height: 1050),
+        writesAccepted: true, permanentFailure: false, unavailable: false, cancelled: false)
+    #expect(failure == .minimum(CGSize(width: 701, height: 575)))
+    #expect(failure.refusesWindow)
+    #expect(!failure.retryable)
+    let onlyPosition = TilingPlacementFailure.classify(settlement: .stableMismatch, before: old, requested: target,
+        actual: CGRect(origin: old.origin, size: target.size), minimum: CGSize(width: 100, height: 80), screenSize: CGSize(width: 1920, height: 1050),
+        writesAccepted: true, permanentFailure: false, unavailable: false, cancelled: false)
+    #expect(onlyPosition == .unconfirmed)
+    #expect(!onlyPosition.refusesWindow)
+}
+
+@Test func minimumRefusalRequiresReliableWritesAndObservationsWhilePermanentErrorsRemainExplicit() {
+    let old = CGRect(x: 100, y: 100, width: 1200, height: 900)
+    let target = CGRect(x: 20, y: 20, width: 600, height: 400)
+    let clamped = CGRect(x: 20, y: 20, width: 701, height: 575)
+    for (decision, accepted, unavailable) in [(TilingFrameSettlement.Decision.unconfirmed, true, false), (.stableMismatch, false, false), (.stableMismatch, true, true)] {
+        let failure = TilingPlacementFailure.classify(settlement: decision, before: old, requested: target,
+            actual: clamped, minimum: CGSize(width: 100, height: 80), screenSize: CGSize(width: 1920, height: 1050),
+            writesAccepted: accepted, permanentFailure: false, unavailable: unavailable, cancelled: false)
+        #expect(failure == .unconfirmed)
+        #expect(failure.retryable && !failure.refusesWindow)
+    }
+    let unsupported = TilingPlacementFailure.classify(settlement: .unconfirmed, before: old, requested: target,
+        actual: old, minimum: CGSize(width: 100, height: 80), screenSize: CGSize(width: 1920, height: 1050),
+        writesAccepted: false, permanentFailure: true, unavailable: false, cancelled: false)
+    #expect(unsupported == .unsupported)
+    #expect(unsupported.refusesWindow && !unsupported.retryable)
+    let cancelled = TilingPlacementFailure.classify(settlement: .stableMismatch, before: old, requested: target,
+        actual: clamped, minimum: CGSize(width: 100, height: 80), screenSize: CGSize(width: 1920, height: 1050),
+        writesAccepted: true, permanentFailure: true, unavailable: false, cancelled: true)
+    #expect(cancelled == .cancelled)
+    #expect(!cancelled.refusesWindow && !cancelled.retryable)
+}
+
 @Test func enhancedUILeaseRestoresOnlyTheKnownOriginalEnabledState() {
     var enabled = TilingEnhancedUILeasePolicy(originalValue: true)
     #expect(enabled.suppressionValue() == false)
