@@ -24,6 +24,12 @@ struct TilingLearnedSize: Identifiable {
     var preferences: TilingPreferences {
         didSet {
             guard !updatingPreferences else { return }
+            if oldValue.newWindows != preferences.newWindows && preferences.newWindows == .float {
+                cancelInFlight()
+                let known = Set(assignments.values.flatMap { $0.stacks.flatMap { $0 } } + desks.values.flatMap { $0.stacks.flatMap { $0 } })
+                for window in currentWindows where known.contains(window.reference) && !floating.contains(window.reference) && !preferences.excludedApps.contains(window.path) { admit(window) }
+                saveAdmission()
+            }
             if monitoring, let data = try? JSONEncoder().encode(preferences.validated) { defaults.set(data, forKey: TilingPreferences.key) }
             if oldValue.enabled != preferences.enabled { updateRunning() }
             else if running { scheduleReflow() }
@@ -40,6 +46,9 @@ struct TilingLearnedSize: Identifiable {
     var setups: [TilingSetup] {
         didSet { if monitoring, let data = try? JSONEncoder().encode(setups) { defaults.set(data, forKey: TilingSetup.key) } }
     }
+    var capturingSetup = false
+    var setupCaptureProgress: [String] = []
+    var desktopCatalog: TilingDesktopCatalog?
     var focusActive = false
     var cleanSpaceActive = false
     var tabViewVisible = false
@@ -52,9 +61,11 @@ struct TilingLearnedSize: Identifiable {
     var onChange: (() -> Void)?
     var onUndo: ((String) -> Void)?
     var onManualMovement: (() -> Void)?
+    var onCaptureSessionChanged: ((Bool) -> Void)?
     let arranger: WindowArranger
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let monitoring: Bool
+    @ObservationIgnored private var admission: TilingAdmission
     @ObservationIgnored private var toolsActive = false
     @ObservationIgnored private var updatingPreferences = false
     @ObservationIgnored private var assignments: [String: TilingAssignment] = [:]
@@ -85,9 +96,18 @@ struct TilingLearnedSize: Identifiable {
     @ObservationIgnored private var setupTimer: Timer?
     @ObservationIgnored private var setupGeneration = UUID()
     @ObservationIgnored private var applyingSetup = false
+    @ObservationIgnored private var setupDesktopContext: [String: String]?
     @ObservationIgnored private var hiddenBySetup: Set<pid_t> = []
     @ObservationIgnored private var screenshotBindings = ScreenshotBinding.defaults
     @ObservationIgnored private var capturedSetups: [UUID: [WindowReference]] = [:]
+    @ObservationIgnored private var capturedDesktopSetups: [UUID: [String: [WindowReference]]] = [:]
+    @ObservationIgnored private var captureGeneration = UUID()
+    @ObservationIgnored private var captureSession: TilingSetupCaptureSession?
+    @ObservationIgnored private var captureStepBusy = false
+    @ObservationIgnored private var captureReadFailures = 0
+    @ObservationIgnored private var captureIsNew = false
+    @ObservationIgnored private var captureDesks: [String: TilingAssignment] = [:]
+    @ObservationIgnored private var captureOmissions: [TilingDesktopLocation: Int] = [:]
     @ObservationIgnored private let shortcuts = TilingShortcutManager()
     @ObservationIgnored private var recordingShortcut = false
     @ObservationIgnored var overlays = TilingOverlays()
@@ -95,6 +115,7 @@ struct TilingLearnedSize: Identifiable {
     init(arranger: WindowArranger? = nil, defaults: UserDefaults = .standard, monitoring: Bool = true) {
         let arranger = arranger ?? WindowArranger()
         self.arranger = arranger; self.defaults = defaults; self.monitoring = monitoring
+        admission = monitoring ? TilingAdmission.load(from: defaults, sessionToken: TilingAdmissionEnvironment.sessionToken()) : TilingAdmission(sessionToken: nil)
         preferences = monitoring ? TilingPreferences.load(from: defaults) : TilingPreferences()
         shortcutPreferences = monitoring ? TilingShortcutPreferences.load(from: defaults) : TilingShortcutPreferences()
         setups = monitoring ? TilingSetup.load(from: defaults) : []
@@ -107,12 +128,22 @@ struct TilingLearnedSize: Identifiable {
         if monitoring { synchronizeDesks() }
     }
 
-    func settings(for displayID: String) -> TilingScreenSettings { (preferences.screens[spaceKeys[displayID] ?? displayID] ?? preferences.screens[displayID] ?? TilingScreenSettings()).validated }
+    func settings(for displayID: String) -> TilingScreenSettings {
+        if let desktop = desktopCatalog?.currentDesktop(for: displayID) { return settings(for: desktop) }
+        return (preferences.screens[spaceKeys[displayID] ?? displayID] ?? preferences.screens[displayID] ?? TilingScreenSettings()).validated
+    }
+    private func stableKey(_ desktop: TilingDesktopDescriptor) -> String { desktop.displayID + "/" + desktop.id + "/" + desktop.orientation }
+    private func setupKey(displayID: String, desktopID: String) -> String { displayID + "/" + desktopID }
+    private func settings(for desktop: TilingDesktopDescriptor) -> TilingScreenSettings {
+        (preferences.screens[stableKey(desktop)] ?? preferences.screens[desktop.settingsKey] ?? preferences.screens[desktop.displayID] ?? TilingScreenSettings()).validated
+    }
     private func synchronizeDesks() {
         for (id, assignment) in assignments { if let key = spaceKeys[id] { desks[key] = assignment } }
         var next: [String: String] = [:]
+        desktopCatalog = TilingDesktopCatalog.current()
         for screen in NSScreen.screens {
             let id = DisplayChoice.identifier(for: screen)
+            if let desktop = desktopCatalog?.currentDesktop(for: id) { next[id] = stableKey(desktop); continue }
             let info = spaceInfo(displayUUID: id)
             let space = info.flatMap { $0.ids.indices.contains($0.currentIndex) ? $0.ids[$0.currentIndex] : nil }
             next[id] = id + "/" + (space.map(String.init) ?? "desktop") + (screen.frame.height > screen.frame.width ? "/portrait" : "/landscape")
@@ -167,7 +198,15 @@ struct TilingLearnedSize: Identifiable {
         Task { status = await arranger.undoForTiling(); undoAvailable = arranger.canUndo; expectedFrames.removeAll(); onUndo?(status); onChange?() }
     }
     private func invalidatePointerCapture() { pointerCapture.invalidate(); dragSource = nil }
-    private func cancelInFlight() { contextToken.cancel(); contextToken = TilingCancellationToken(); pendingLayouts.cancel(); pendingMembershipCheck = false; invalidatePointerCapture() }
+    private func cancelInFlight(preservingCapture: Bool = false) { contextToken.cancel(); contextToken = TilingCancellationToken(); pendingLayouts.cancel(); pendingMembershipCheck = false; invalidatePointerCapture(); if !preservingCapture { invalidateSetupCapture() } }
+    private func invalidateSetupCapture() {
+        guard capturingSetup else { return }
+        captureGeneration = UUID(); capturingSetup = false; applyingSetup = false
+        captureSession = nil; captureStepBusy = false; captureDesks.removeAll(); captureOmissions.removeAll(); setupCaptureProgress = []
+        onCaptureSessionChanged?(false)
+        updateShortcuts()
+        status = "Capture cancelled. Your saved setup is unchanged."
+    }
 
     private var stageManagerActive: Bool { UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") == true }
     private func updateRunning() {
@@ -177,7 +216,7 @@ struct TilingLearnedSize: Identifiable {
         running = shouldRun
         if shouldRun {
             if workspaceObservers.isEmpty { installObservers() }
-            status = stageManagerActive ? "Tiling is paused while Stage Manager is on." : "Automatic tiling is on. New and closed windows reflow on each display."
+            status = stageManagerActive ? "Tiling is paused while Stage Manager is on." : (preferences.newWindows == .float ? "Automatic tiling is on. New windows stay floating." : "Automatic tiling is on. New and closed windows reflow on each display.")
             if !stageManagerActive { tileNow() }
         } else {
             cancelInFlight()
@@ -189,7 +228,7 @@ struct TilingLearnedSize: Identifiable {
     }
     private func updateShortcuts() {
         guard monitoring else { return }
-        guard toolsActive && preferences.keyboardEnabled && shortcutPreferences.enabled && !recordingShortcut else { shortcuts.stop(); return }
+        guard !capturingSetup && toolsActive && preferences.keyboardEnabled && shortcutPreferences.enabled && !recordingShortcut else { shortcuts.stop(); return }
         let unavailable = shortcuts.start(bindings: shortcutPreferences.bindings, screenshotBindings: screenshotBindings) { [weak self] in self?.perform($0) }
         if !unavailable.isEmpty { status = "Some shortcuts are in use: " + unavailable.joined(separator: ", ") }
     }
@@ -236,11 +275,35 @@ struct TilingLearnedSize: Identifiable {
     }
     private func membershipSnapshot(_ windows: [WindowArranger.Window]) -> TilingMembershipSnapshot {
         var snapshot = TilingMembershipSnapshot()
-        for window in windows where !floating.contains(window.reference) && !preferences.excludedApps.contains(window.path) {
+        for window in windows where eligibleForTiling(window) {
             if let display = displayID(for: window) { snapshot.windows[window.reference] = display }
         }
         snapshot.workAreas = Dictionary(uniqueKeysWithValues: DisplayChoice.current().map { ($0.id, $0.visibleFrame) })
         return snapshot
+    }
+    private func candidate(_ window: WindowArranger.Window) -> TilingAdmission.Candidate? {
+        TilingAdmissionEnvironment.candidate(reference: window.reference, path: window.path)
+    }
+    private func eligibleForTiling(_ window: WindowArranger.Window) -> Bool {
+        admission.permits(candidate(window), policy: preferences.newWindows,
+                          explicitlyFloating: floating.contains(window.reference), appExcluded: preferences.excludedApps.contains(window.path))
+    }
+    private func admit(_ window: WindowArranger.Window) {
+        if let candidate = candidate(window) { admission.accept(candidate) }
+        floating.remove(window.reference)
+    }
+    private func saveAdmission() { if monitoring { admission.save(to: defaults) } }
+    private func stopManaging(_ reference: WindowReference) {
+        floating.insert(reference); admission.remove(reference); saveAdmission()
+        expectedFrames.removeValue(forKey: reference)
+    }
+    func addWindowToTiling(reference: WindowReference) {
+        guard let window = currentWindows.first(where: { $0.reference == reference }) else { return }
+        guard !preferences.excludedApps.contains(window.path) else {
+            status = "Include this app in tiling first, then add its window."; return
+        }
+        cancelInFlight(); cancelSetup(); discardFocus()
+        admit(window); saveAdmission(); tileNow(displayID: displayID(for: window))
     }
     private func checkWindowMembership() {
         guard toolsActive, !applyingSetup else { return }
@@ -285,6 +348,7 @@ struct TilingLearnedSize: Identifiable {
     }
 
     func tileNow(displayID: String? = nil) {
+        guard !capturingSetup else { return }
         guard monitoring, AXIsProcessTrusted() else { status = "Enable Device Control access before arranging windows."; return }
         guard !stageManagerActive else { status = "Tiling is paused while Stage Manager is on."; overlays.hideAll(); return }
         guard !busy else {
@@ -306,7 +370,8 @@ struct TilingLearnedSize: Identifiable {
         let focused = await arranger.focusedReferenceForTiling()
         guard !token.isCancelled else { return }
         updateActiveWindow(reference: focused)
-        floating.formIntersection(currentWindows.map(\.reference))
+        // Offscreen desktops are absent from this scan. Their floating and
+        // admitted identities must survive a Space change.
         let reconciledWindows = currentWindows
         var processedDisplays: Set<String> = []
         var messages: [String] = []
@@ -316,9 +381,17 @@ struct TilingLearnedSize: Identifiable {
             processedDisplays.insert(id)
             let settings = settings(for: id)
             let capacity = min(settings.capacity, TilingGeometry.maxCapacity(in: screen.visibleFrame, layout: settings.layout))
-            var assignment = assignments[id] ?? TilingAssignment()
             let eligible = currentWindows.filter { window in
-                self.displayID(for: window) == id && !preferences.excludedApps.contains(window.path) && !floating.contains(window.reference)
+                self.displayID(for: window) == id && eligibleForTiling(window)
+            }
+            var assignment = assignments[id] ?? TilingAssignment(stacks: TilingWorkspaceGrouping.group(
+                eligible.map { .init(reference: $0.reference, path: $0.path, frame: $0.frame) },
+                in: screen.visibleFrame, settings: settings)?.map(\.references) ?? [])
+            if assignments[id] == nil {
+                if let focusedReference { _ = assignment.activate(focusedReference) }
+                // Recovering the current geometry does not authorize raising
+                // a different member above an already visible stack.
+                presentedStacks[id] = assignment.stacks
             }
             // Stable existing identities first; CGWindow order only seeds a new desk.
             let ordered = eligible.sorted { $0.id < $1.id }
@@ -339,7 +412,7 @@ struct TilingLearnedSize: Identifiable {
                         }
                     }
                     if invalid.isEmpty { break }
-                    floating.formUnion(invalid)
+                    for reference in invalid { stopManaging(reference) }
                     assignment.reconcile(ordered.map(\.reference).filter { !floating.contains($0) }, capacity: capacity, active: focusedReference, stackOverflow: preferences.stackOverflow)
                     frames = fittedFrames(assignment: assignment, windows: eligible, screen: screen, settings: settings)
                     messages.append("An app needs more room and is floating.")
@@ -356,6 +429,8 @@ struct TilingLearnedSize: Identifiable {
                 guard !token.isCancelled else { return }
                 if result.succeeded {
                     assignments[id] = assignment
+                    for window in eligible where assignment.windows.contains(window.reference) { admit(window) }
+                    saveAdmission()
                     rememberPlacedFrames(result, placements: placements)
                     // Ordinary document windows retain native focus. Only a
                     // newly showing stack member needs to come above its peers.
@@ -411,7 +486,7 @@ struct TilingLearnedSize: Identifiable {
                         messages.append(result.message)
                         break
                     }
-                    floating.formUnion(newlyRefused)
+                    for reference in newlyRefused { stopManaging(reference) }
                     assignment.reconcile(ordered.map(\.reference).filter { !floating.contains($0) }, capacity: capacity, active: focusedReference, stackOverflow: preferences.stackOverflow)
                     assignments[id] = assignment
                     messages.append(result.message)
@@ -426,7 +501,7 @@ struct TilingLearnedSize: Identifiable {
         if membership.needsReflow(membershipSnapshot(currentWindows)) { pendingMembershipCheck = true }
         if monitoring { TilingMinimumCache.save(arranger.learnedMinimums, to: defaults) }
         publishLearnedSizes()
-        status = messages.isEmpty ? (running ? "Automatic tiling is on. Each display keeps its own layout." : "Windows tiled. Undo restores their previous positions.") : Array(Set(messages)).sorted().joined(separator: " ")
+        status = messages.isEmpty ? (running ? (preferences.newWindows == .float ? "Automatic tiling is on. New windows stay floating." : "Automatic tiling is on. Each display keeps its own layout.") : "Windows tiled. Undo restores their previous positions.") : Array(Set(messages)).sorted().joined(separator: " ")
         if running { observeWindows() }
     }
 
@@ -469,7 +544,11 @@ struct TilingLearnedSize: Identifiable {
 
     func toggleApp(path: String) {
         cancelInFlight(); cancelSetup()
-        if preferences.excludedApps.contains(path) { preferences.excludedApps.removeAll { $0 == path } }
+        if preferences.excludedApps.contains(path) {
+            for window in currentWindows where window.path == path { admit(window) }
+            saveAdmission()
+            preferences.excludedApps.removeAll { $0 == path }
+        }
         else { preferences.excludedApps.append(path) }
         exitFocus()
         if running { tileNow() } else { refreshChoices() }
@@ -477,8 +556,8 @@ struct TilingLearnedSize: Identifiable {
     func floatWindow(reference: WindowReference) {
         cancelInFlight(); cancelSetup()
         discardFocus()
-        if floating.contains(reference) { floating.remove(reference); tileNow(); return }
-        floating.insert(reference)
+        if windowChoices.first(where: { $0.id == reference })?.isFloating == true { addWindowToTiling(reference: reference); return }
+        stopManaging(reference)
         guard let window = currentWindows.first(where: { $0.reference == reference }), let id = displayID(for: window), let screen = DisplayChoice.screen(id: id) else { return }
         let target = floatingFrame(window, in: screen.visibleFrame)
         let token = contextToken
@@ -523,7 +602,7 @@ struct TilingLearnedSize: Identifiable {
         guard sourceID != id else { return }
         let settings = settings(for: id)
         var destination = assignments[id] ?? TilingAssignment()
-        let existing = currentWindows.filter { self.displayID(for: $0) == id && !floating.contains($0.reference) && !preferences.excludedApps.contains($0.path) }
+        let existing = currentWindows.filter { self.displayID(for: $0) == id && eligibleForTiling($0) }
         let capacity = min(settings.capacity, TilingGeometry.maxCapacity(in: screen.visibleFrame, layout: settings.layout))
         destination.reconcile(existing.map(\.reference), capacity: capacity, active: nil, stackOverflow: preferences.stackOverflow)
         let full = destination.stacks.count >= capacity
@@ -554,7 +633,8 @@ struct TilingLearnedSize: Identifiable {
                 assignments[id] = destination
                 if let sourceID, let source { assignments[sourceID] = source }
                 rememberPlacedFrames(result, placements: placements)
-                for placement in placements { floating.remove(placement.window.reference) }
+                for placement in placements { admit(placement.window) }
+                saveAdmission()
                 tileNow(); focusWindow(reference: window.reference)
             } else { status = result.message }
         }
@@ -568,6 +648,7 @@ struct TilingLearnedSize: Identifiable {
         }
     }
     func toggleFocus() {
+        invalidateSetupCapture()
         if focusActive { exitFocus(); updateOverlays(); return }
         let token = contextToken
         Task { await refreshSnapshot(); guard !token.isCancelled else { return }; await enterFocus(token: token) }
@@ -612,6 +693,7 @@ struct TilingLearnedSize: Identifiable {
         }
     }
     func cleanSpace() {
+        invalidateSetupCapture()
         if cleanSpaceActive { exitFocus(); updateOverlays(); return }
         let token = contextToken
         Task {
@@ -632,6 +714,7 @@ struct TilingLearnedSize: Identifiable {
         }, cancel: { [weak self] in self?.tabViewVisible = false; self?.overlays.hideTabView() })
     }
     func updateOverlays() {
+        guard !capturingSetup else { overlays.hideAll(); return }
         guard monitoring, !stageManagerActive, toolsActive || focusActive || preferences.noPeek || cleanSpaceActive else { overlays.hideAll(); return }
         var appearance = preferences
         if !running { appearance.highlight = .none; appearance.quickActions = false }
@@ -737,10 +820,18 @@ extension TilingController {
             workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    if notification.name == NSWorkspace.didTerminateApplicationNotification,
+                       let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                        self.admission.remove(processID: app.processIdentifier); self.saveAdmission()
+                        self.floating = self.floating.filter { $0.pid != app.processIdentifier }
+                    }
                     if notification.name == NSWorkspace.activeSpaceDidChangeNotification {
-                        self.cancelInFlight(); self.cancelSetup(); self.discardFocus(); self.synchronizeDesks(); self.expectedFrames.removeAll()
+                        self.cancelInFlight(preservingCapture: true); self.cancelSetup(preservingCapture: true); self.discardFocus(); self.synchronizeDesks(); self.expectedFrames.removeAll()
                         self.overlays.hideAll(); self.onManualMovement?()
-                        self.observeWindows(); self.scheduleReflow(); return
+                        self.observeWindows()
+                        if self.capturingSetup { self.captureReadFailures = 0; self.applyingSetup = true; self.scheduleCaptureStep() }
+                        else { self.scheduleReflow() }
+                        return
                     }
                     if notification.name == NSWorkspace.didWakeNotification {
                         self.synchronizeDesks(); self.observeWindows(); self.scheduleReflow(); return
@@ -798,6 +889,22 @@ extension TilingController {
 
     private func windowEvent(_ reference: WindowReference?, notification: String) {
         guard toolsActive else { return }
+        if capturingSetup && (notification == kAXMovedNotification || notification == kAXResizedNotification) {
+            if let reference, let expected = expectedFrames[reference], let window = currentWindows.first(where: { $0.reference == reference }) {
+                let generation = captureGeneration
+                let token = contextToken
+                Task {
+                    guard let actual = await arranger.frameForTiling(window), !token.isCancelled,
+                          capturingSetup, captureGeneration == generation,
+                          expectedFrames[reference] == expected else { return }
+                    guard !WindowArranger.nearlyEqual(actual, expected) else { return }
+                    cancelSetupCapture()
+                    if eligibleForTiling(window) { stopManaging(reference) }
+                    status = "Capture cancelled because a captured window moved. Your saved setup is unchanged."
+                }
+            }
+            return
+        }
         if !running && notification != kAXFocusedWindowChangedNotification { checkWindowMembership(); return }
         if notification == kAXWindowCreatedNotification || notification == kAXUIElementDestroyedNotification {
             checkWindowMembership()
@@ -817,7 +924,7 @@ extension TilingController {
                 guard let actual = await arranger.frameForTiling(window), !token.isCancelled, running else { return }
                 guard TilingWindowEventPolicy.acceptGeometryReply(captured: expected, current: expectedFrames[reference], busy: busy) else { return }
                 if WindowArranger.nearlyEqual(actual, expected) { return }
-                floating.insert(reference); expectedFrames.removeValue(forKey: reference)
+                stopManaging(reference)
                 onManualMovement?(); cancelSetup(); discardFocus(); scheduleReflow()
             }
             return
@@ -840,7 +947,7 @@ extension TilingController {
         if event.type == .leftMouseDown {
             pointerTimer?.invalidate()
             if overlays.quickActionsContain(point) { dragSource = nil; return }
-            cancelInFlight()
+            cancelInFlight(preservingCapture: true)
             overlays.hideQuickActions()
             // Cancellation may still be restoring the old atomic pass. Let
             // this native gesture proceed without interpreting those frames.
@@ -881,7 +988,7 @@ extension TilingController {
             }
             return
         }
-        if event.type == .mouseMoved && NSEvent.pressedMouseButtons == 0 && (preferences.quickActions || preferences.focusFollowsMouse) {
+        if !capturingSetup && event.type == .mouseMoved && NSEvent.pressedMouseButtons == 0 && (preferences.quickActions || preferences.focusFollowsMouse) {
             pointerTimer?.invalidate()
             pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -908,6 +1015,8 @@ extension TilingController {
     private func finishWindowDrag(source: (WindowReference, CGPoint, Bool, Bool), window: WindowArranger.Window, point: CGPoint, actual: CGRect) {
         onManualMovement?(); cancelSetup(); discardFocus()
         guard running else { refreshChoices(); return }
+        // Ordinary dragging of a one-off window must stay ordinary input.
+        guard eligibleForTiling(window) else { refreshChoices(); return }
         if source.2 {
             for (id, assignment) in assignments {
                 guard let screen = DisplayChoice.screen(id: id) else { continue }
@@ -947,7 +1056,7 @@ extension TilingController {
                 let capacity = min(value.capacity, TilingGeometry.maxCapacity(in: destination.visibleFrame, layout: value.layout))
                 if (assignments[id]?.stacks.count ?? 0) < capacity { tileNow(); return }
             }
-            floating.insert(source.0); expectedFrames.removeValue(forKey: source.0)
+            stopManaging(source.0)
             refreshChoices(); scheduleReflow()
         }
     }
@@ -956,45 +1065,241 @@ extension TilingController {
 
 extension TilingController {
     func saveSetup(name: String) {
-        refreshChoices()
         let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
         guard !name.isEmpty else { status = "Give this setup a name."; return }
-        let snapshot = setupSnapshot()
-        guard !snapshot.isEmpty else { status = "Tile your visible windows before saving a setup."; return }
-        let setup = TilingSetup(name: name, displays: snapshot)
-        setups.append(setup)
-        capturedSetups[setup.id] = snapshot.flatMap { display in assignments[display.id]?.windows ?? [] }
-        status = "\(name) saved with apps and layouts on \(snapshot.count) displays."
-    }
-    private func setupSnapshot() -> [TilingSetupDisplay] {
-        DisplayChoice.current().compactMap { display in
-            guard let assignment = assignments[display.id], !assignment.stacks.isEmpty else { return nil }
-            let tiles = assignment.stacks.map { stack in stack.compactMap { reference in currentWindows.first { $0.reference == reference }?.path } }.filter { !$0.isEmpty }
-            guard !tiles.isEmpty else { return nil }
-            return TilingSetupDisplay(id: display.id, name: display.name, settings: settings(for: display.id), tiles: tiles)
-        }
+        captureSetup(id: nil, name: name)
     }
     func updateSetup(id: UUID) {
-        refreshChoices()
-        guard let index = setups.firstIndex(where: { $0.id == id }) else { return }
-        let snapshot = setupSnapshot()
-        guard !snapshot.isEmpty else { status = "Tile your visible windows before updating this setup."; return }
-        setups[index].displays = snapshot
-        capturedSetups[id] = snapshot.flatMap { assignments[$0.id]?.windows ?? [] }
-        status = "\(setups[index].name) updated from your current screens."
+        guard let setup = setups.first(where: { $0.id == id }) else { return }
+        captureSetup(id: id, name: setup.name)
+    }
+    func cancelSetupCapture() {
+        guard capturingSetup else { return }
+        cancelInFlight(); cancelSetup()
+        status = "Capture cancelled. Your saved setup is unchanged."
+    }
+    func setupCoverage(for setup: TilingSetup) -> [String] {
+        if !monitoring {
+            return setup.displays.map { display in
+                guard let desktops = display.desktops else { return "\(display.name): legacy visible-desktop snapshot" }
+                let verified = desktops.filter(\.verifiedVisibleCapture).count
+                return "\(display.name): \(verified) desktops verified" + (verified < desktops.count ? "; needs verification" : "")
+            }
+        }
+        guard let catalog = desktopCatalog else { return ["Desktop coverage is unavailable until Device Control is ready."] }
+        return setup.displays.map { display in
+            guard catalog.displays.contains(where: { $0.id == display.id }) else { return "\(display.name): disconnected" }
+            let live = catalog.desktops.filter { $0.displayID == display.id }
+            let sections = display.desktops ?? []
+            let ids = Set(sections.filter(\.verifiedVisibleCapture).map(\.id))
+            let saved = live.filter { ids.contains($0.id) }.count
+            let unavailable = sections.filter { section in section.verifiedVisibleCapture && !live.contains(where: { $0.id == section.id }) }.count
+            return "\(display.name): \(saved) of \(live.count) desktops verified" + (unavailable > 0 ? "; \(unavailable) saved desktops unavailable" : "")
+        } + catalog.displays.filter { live in !setup.displays.contains(where: { $0.id == live.id }) }.map { "\($0.name): not captured" }
+    }
+    private func captureSetup(id: UUID?, name: String) {
+        guard monitoring, AXIsProcessTrusted() else { status = "Enable Device Control access before saving a setup."; return }
+        guard toolsActive else { status = "Start tools before capturing across desktops so your Spaces shortcuts stay available."; return }
+        guard !capturingSetup, !busy else { status = "Let the current arrangement finish, then capture the setup."; return }
+        guard let catalog = TilingDesktopCatalog.current() else { status = "The desktops could not be identified. No setup was changed."; return }
+        guard let baseline = TilingWorkspaceBaseline.capture() else { status = "The window list could not be read. No setup was changed."; return }
+        let original: TilingSetup
+        if let id {
+            guard let saved = setups.first(where: { $0.id == id }) else { return }
+            original = saved
+        } else { original = TilingSetup(name: name, displays: []) }
+        cancelInFlight(); cancelSetup(); discardFocus()
+        captureGeneration = UUID(); captureIsNew = id == nil
+        desktopCatalog = catalog
+        captureSession = TilingSetupCaptureSession(setup: original, catalog: catalog, baseline: baseline)
+        captureStepBusy = false; captureReadFailures = 0; captureDesks.removeAll(); captureOmissions.removeAll()
+        capturingSetup = true; applyingSetup = true
+        pointerTimer?.invalidate(); overlays.hideAll(); shortcuts.stop()
+        onCaptureSessionChanged?(true)
+        publishCaptureProgress()
+        scheduleCaptureStep()
+    }
+    private func publishCaptureProgress() {
+        guard let session = captureSession, let catalog = desktopCatalog else { return }
+        setupCaptureProgress = ["\(session.covered) of \(session.total) desktops captured. Visit the remaining desktops using your usual shortcuts."] + catalog.displays.map { display in
+            let locations = catalog.desktops.filter { $0.displayID == display.id }.map(\.location)
+            let count = locations.filter { session.coveredLocations.contains($0) }.count
+            return "\(display.name): \(count) of \(locations.count) captured"
+        }
+        status = setupCaptureProgress[0]
+    }
+    private func scheduleCaptureStep() {
+        guard capturingSetup else { return }
+        let generation = captureGeneration
+        Task {
+            for _ in 0..<40 {
+                guard capturingSetup, captureGeneration == generation else { return }
+                if !busy && !captureStepBusy { await captureVisibleStep(generation: generation); return }
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            guard capturingSetup, captureGeneration == generation else { return }
+            cancelSetupCapture(); status = "Capture stopped because an arrangement did not finish. Your saved setup is unchanged."
+        }
+    }
+    private func captureVisibleStep(generation: UUID) async {
+        guard capturingSetup, captureGeneration == generation, let session = captureSession else { return }
+        guard let catalog = TilingDesktopCatalog.current() else {
+            captureReadFailures += 1
+            if captureReadFailures >= 3 { cancelSetupCapture(); status = "The desktop list could not be read. Your saved setup is unchanged." }
+            else { retryCaptureStep(generation: generation) }
+            return
+        }
+        guard session.matchesTopology(catalog) else { cancelSetupCapture(); status = "The display or desktop list changed. Your saved setup is unchanged; start capture again."; return }
+        let wanted = catalog.desktops.filter { $0.isCurrent && !session.coveredLocations.contains($0.location) }
+        guard !wanted.isEmpty else { desktopCatalog = catalog; publishCaptureProgress(); return }
+        captureStepBusy = true
+        let token = contextToken
+        defer {
+            if captureGeneration == generation {
+                captureStepBusy = false
+                if capturingSetup, let remaining = captureSession,
+                   TilingDesktopCatalog.current().map({ current in current.desktops.contains(where: { $0.isCurrent && !remaining.coveredLocations.contains($0.location) }) }) != false {
+                    // A native Space transition or click may cancel an in-flight
+                    // read. Retry the latest visible context, never place windows.
+                    retryCaptureStep(generation: generation)
+                }
+            }
+        }
+        guard let snapshot = await arranger.scanWorkspaceForSetup(), !token.isCancelled, captureGeneration == generation else {
+            if !token.isCancelled, captureGeneration == generation {
+                captureReadFailures += 1
+                if captureReadFailures >= 3 {
+                    cancelSetupCapture(); status = "The visible windows could not be read reliably. Your saved setup is unchanged; start capture again."
+                }
+            }
+            return
+        }
+        captureReadFailures = 0
+        guard snapshot.catalog == catalog else { return }
+        let included = snapshot.windows.filter { window in
+            guard !snapshot.hiddenAppPaths.contains(window.path), !preferences.excludedApps.contains(window.path), !floating.contains(window.reference),
+                  let candidate = candidate(window) else { return false }
+            return session.permitsCandidate(candidate)
+        }
+        guard snapshot.unmappedWindows.allSatisfy({ reference in !included.contains(where: { $0.reference == reference }) }) else {
+            cancelSetupCapture(); status = "A visible window could not be assigned to its desktop. Your saved setup is unchanged."; return
+        }
+        var displays: [TilingSetupDisplay] = []
+        var references: [TilingDesktopLocation: [WindowReference]] = [:]
+        var nextDesks: [String: TilingAssignment] = [:]
+        var omitted: [TilingDesktopLocation: Int] = [:]
+        for display in catalog.displays {
+            var sections: [TilingSetupDesktop] = []
+            for desktop in wanted where desktop.displayID == display.id {
+                let windows = included.filter { snapshot.locationsByWindow[$0.reference]?.contains(desktop.location) == true }
+                let value = settings(for: desktop)
+                guard let groups = TilingWorkspaceGrouping.group(windows.map { .init(reference: $0.reference, path: $0.path, frame: $0.frame) }, in: display.visibleFrame, settings: value), groups.count <= 5 else {
+                    cancelSetupCapture(); status = "\(display.name), Desktop \(desktop.ordinal) has more separate windows than tiling supports. Your saved setup is unchanged."; return
+                }
+                let frames = groups.compactMap { TilingSetupFrame(frame: $0.frame, in: display.visibleFrame) }
+                guard frames.count == groups.count else {
+                    cancelSetupCapture(); status = "A window on \(display.name), Desktop \(desktop.ordinal) extends outside its usable display. Bring it on screen, then capture again."; return
+                }
+                let known = assignments[display.id] ?? desks[stableKey(desktop)]
+                let stacks = groups.map { group in known?.stacks.first(where: { Set($0) == Set(group.references) }) ?? group.references }
+                let paths = Dictionary(uniqueKeysWithValues: windows.map { ($0.reference, $0.path) })
+                sections.append(.init(id: desktop.id, ordinal: desktop.ordinal, settings: value, tiles: stacks.map { $0.compactMap { paths[$0] } }, normalizedFrames: frames, verifiedVisibleCapture: true))
+                references[desktop.location] = stacks.flatMap { $0 }
+                nextDesks[stableKey(desktop)] = TilingAssignment(stacks: stacks)
+                omitted[desktop.location] = snapshot.windows.filter { snapshot.locationsByWindow[$0.reference]?.contains(desktop.location) == true }.count - windows.count
+            }
+            if !sections.isEmpty { displays.append(.init(id: display.id, name: display.name, settings: settings(for: display.id), tiles: [], desktops: sections)) }
+        }
+        guard !token.isCancelled, captureGeneration == generation, var updated = captureSession else { return }
+        do { try updated.stage(displays: displays, references: references, catalog: snapshot.catalog) }
+        catch { cancelSetupCapture(); status = "The visible desktop changed before capture finished. Your saved setup is unchanged."; return }
+        captureSession = updated; captureDesks.merge(nextDesks) { _, fresh in fresh }; captureOmissions.merge(omitted) { _, fresh in fresh }
+        currentWindows = snapshot.windows
+        for window in included { expectedFrames[window.reference] = window.frame }
+        desktopCatalog = snapshot.catalog; publishCaptureProgress()
+        if updated.isComplete { completeSetupCapture(generation: generation, windows: snapshot.windows) }
+    }
+    private func retryCaptureStep(generation: UUID) {
+        Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard captureGeneration == generation, capturingSetup else { return }
+            scheduleCaptureStep()
+        }
+    }
+    private func completeSetupCapture(generation: UUID, windows: [WindowArranger.Window]) {
+        guard captureGeneration == generation, let session = captureSession, session.isComplete else { return }
+        guard let catalog = TilingDesktopCatalog.current(), session.matchesTopology(catalog) else {
+            cancelSetupCapture(); status = "The desktop list changed before capture could be saved. Your saved setup is unchanged."; return
+        }
+        let setup = session.draft
+        if captureIsNew { setups.append(setup) }
+        else {
+            guard let index = setups.firstIndex(where: { $0.id == setup.id }) else { cancelSetupCapture(); status = "This setup was removed. Nothing was saved."; return }
+            setups[index] = setup
+        }
+        for candidate in session.selectedCandidates { admission.accept(candidate); floating.remove(candidate.reference) }
+        saveAdmission()
+        capturedDesktopSetups[setup.id] = Dictionary(uniqueKeysWithValues: session.references.map { (setupKey(displayID: $0.key.displayID, desktopID: $0.key.desktopID), $0.value) })
+        desks.merge(captureDesks) { _, fresh in fresh }
+        for desktop in catalog.desktops where desktop.isCurrent {
+            assignments[desktop.displayID] = captureDesks[stableKey(desktop)]
+            presentedStacks[desktop.displayID] = captureDesks[stableKey(desktop)]?.stacks
+        }
+        updatingPreferences = true
+        for display in setup.displays {
+            for section in display.desktops ?? [] where section.verifiedVisibleCapture {
+                if let desktop = catalog.desktops.first(where: { $0.id == section.id && $0.displayID == display.id }) { preferences.screens[stableKey(desktop)] = section.settings }
+            }
+        }
+        updatingPreferences = false
+        if let data = try? JSONEncoder().encode(preferences.validated) { defaults.set(data, forKey: TilingPreferences.key) }
+        let omitted = captureOmissions.values.reduce(0, +)
+        let count = session.selectedCandidates.count
+        currentWindows = windows
+        let selected = Set(session.selectedCandidates.map(\.reference))
+        membership.commit(membershipSnapshot(windows.filter { selected.contains($0.reference) }), displays: Set(catalog.displays.map(\.id)))
+        captureSession = nil; capturingSetup = false; applyingSetup = false; captureStepBusy = false; setupCaptureProgress = []
+        captureDesks.removeAll(); captureOmissions.removeAll(); onCaptureSessionChanged?(false)
+        publishChoices(); updateShortcuts(); updateOverlays()
+        status = "\(setup.name) saved: \(count) windows across \(session.total) verified desktops on \(catalog.displays.count) displays." + (omitted > 0 ? " \(omitted) excluded, hidden or new windows were left out." : "")
+        if running { checkWindowMembership() }
     }
     func renameSetup(id: UUID, name: String) {
         let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
         guard !name.isEmpty, let index = setups.firstIndex(where: { $0.id == id }) else { return }
         setups[index].name = name
     }
-    func deleteSetup(id: UUID) { setups.removeAll { $0.id == id }; capturedSetups.removeValue(forKey: id) }
-    private func cancelSetup() { setupGeneration = UUID(); setupTimer?.invalidate(); setupTimer = nil; applyingSetup = false }
+    func deleteSetup(id: UUID) { setups.removeAll { $0.id == id }; capturedSetups.removeValue(forKey: id); capturedDesktopSetups.removeValue(forKey: id) }
+    private func cancelSetup(preservingCapture: Bool = false) { setupGeneration = UUID(); setupTimer?.invalidate(); setupTimer = nil; applyingSetup = false; setupDesktopContext = nil; if !preservingCapture { invalidateSetupCapture() } }
+
+    private struct VisibleSetupDesktop {
+        let display: TilingSetupDisplay
+        let saved: TilingSetupDesktop
+        let live: TilingDesktopDescriptor
+    }
+    private func visibleSetupDesktops(_ setup: TilingSetup, catalog: TilingDesktopCatalog) -> [VisibleSetupDesktop] {
+        setup.displays.compactMap { display in
+            guard let live = catalog.currentDesktop(for: display.id),
+                  let saved = display.desktops?.first(where: { $0.id == live.id && $0.verifiedVisibleCapture }) else { return nil }
+            return VisibleSetupDesktop(display: display, saved: saved, live: live)
+        }
+    }
+    private func desktopContext(_ catalog: TilingDesktopCatalog) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: catalog.desktops.filter(\.isCurrent).map { ($0.displayID, $0.id) })
+    }
 
     func activateSetup(id: UUID) {
         guard let setup = setups.first(where: { $0.id == id }), AXIsProcessTrusted() else { status = "Enable Device Control access before opening a setup."; return }
+        guard !capturingSetup else { return }
         cancelInFlight(); cancelSetup(); discardFocus()
-        let paths = Set(setup.displays.flatMap { $0.tiles.flatMap { $0 } })
+        let paths: Set<String>
+        if setup.displays.contains(where: { $0.desktops != nil }) {
+            guard let catalog = TilingDesktopCatalog.current() else { status = "The current desktops could not be identified. No windows were moved."; return }
+            let sections = visibleSetupDesktops(setup, catalog: catalog)
+            guard !sections.isEmpty else { status = "None of this setup’s saved desktops is visible. Visit a saved desktop, then open the setup there."; return }
+            setupDesktopContext = desktopContext(catalog)
+            paths = Set(sections.flatMap { $0.saved.tiles.flatMap { $0 } })
+        } else { paths = Set(setup.displays.flatMap { $0.tiles.flatMap { $0 } }) }
         let runningPaths = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.path })
         for path in paths.subtracting(runningPaths) {
             guard FileManager.default.fileExists(atPath: path) else { status = "\(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent) is no longer installed. Update this setup."; return }
@@ -1011,7 +1316,7 @@ extension TilingController {
         Task { [self] in
             guard setupGeneration == generation else { return }
             guard !(await tryApplySetup(setup, finalAttempt: false, generation: generation)) else {
-                if setupGeneration == generation { applyingSetup = false }; return
+                if setupGeneration == generation { finishSetup() }; return
             }
             guard setupGeneration == generation else { return }
             setupTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
@@ -1021,7 +1326,7 @@ extension TilingController {
                     guard self.setupGeneration == generation else { return }
                     if await self.tryApplySetup(setup, finalAttempt: ProcessInfo.processInfo.systemUptime >= deadline, generation: generation) {
                         timer.invalidate()
-                        if self.setupGeneration == generation { self.setupTimer = nil; self.applyingSetup = false }
+                        if self.setupGeneration == generation { self.setupTimer = nil; self.finishSetup() }
                     }
                 }
             }
@@ -1038,6 +1343,9 @@ extension TilingController {
         let token = contextToken
         let windows = await arranger.scanForTiling()
         guard !token.isCancelled, setupGeneration == generation else { return true }
+        if setup.displays.contains(where: { $0.desktops != nil }) {
+            return await tryApplyDesktopSetup(setup, windows: windows, finalAttempt: finalAttempt, generation: generation, token: token)
+        }
         let paths = setup.displays.flatMap { $0.tiles.flatMap { $0 } }
         let references: [WindowReference]
         do {
@@ -1075,7 +1383,8 @@ extension TilingController {
         guard result.succeeded else { status = "\(setup.name): \(result.message)"; return true }
         assignments = nextAssignments
         rememberPlacedFrames(result, placements: placements)
-        for placement in placements { floating.remove(placement.window.reference) }
+        for placement in placements { admit(placement.window) }
+        saveAdmission()
         updatingPreferences = true
         for display in setup.displays {
             preferences.screens[display.id] = display.settings
@@ -1091,5 +1400,78 @@ extension TilingController {
         currentWindows = await arranger.scanForTiling(); publishChoices(); updateOverlays()
         status = "\(setup.name) is on screen. Other apps are hidden; none were quit. Undo restores window positions."
         return true
+    }
+
+    private func tryApplyDesktopSetup(_ setup: TilingSetup, windows: [WindowArranger.Window], finalAttempt: Bool, generation: UUID, token: TilingCancellationToken) async -> Bool {
+        guard let catalog = TilingDesktopCatalog.current(), desktopContext(catalog) == setupDesktopContext else {
+            status = "The visible desktop changed. Open the setup again when ready."; return true
+        }
+        let sections = visibleSetupDesktops(setup, catalog: catalog)
+        guard !sections.isEmpty else { return true }
+        var placements: [WindowArranger.Placement] = []
+        var nextAssignments: [String: TilingAssignment] = [:]
+        var remembered: [String: [WindowReference]] = [:]
+        for section in sections {
+            guard let screen = DisplayChoice.screen(id: section.display.id) else { status = "A setup display disconnected. No windows were moved."; return true }
+            let paths = section.saved.tiles.flatMap { $0 }
+            guard !paths.contains(where: { preferences.excludedApps.contains($0) }) else {
+                status = "A saved app is excluded from tiling. Include it before opening this setup."; return true
+            }
+            let key = setupKey(displayID: section.display.id, desktopID: section.saved.id)
+            let references: [WindowReference]
+            do {
+                references = paths.isEmpty ? [] : try WindowSelection.resolve(paths.map(Optional.some), among: windows.filter { displayID(for: $0) == section.display.id }.map { .init(reference: $0.reference, path: $0.path) }, remembered: capturedDesktopSetups[setup.id]?[key])
+            } catch let error as WindowSelection.Failure {
+                if finalAttempt || !error.retryable { status = "\(setup.name), Desktop \(section.live.ordinal): \(error.message)"; return true }
+                return false
+            } catch { status = "This desktop’s windows could not be identified. No windows were moved."; return true }
+            let frames = section.saved.normalizedFrames?.compactMap { $0.frame(in: screen.visibleFrame) } ?? TilingGeometry.frames(in: screen.visibleFrame, settings: section.saved.settings, count: section.saved.tiles.count)
+            guard frames.count == section.saved.tiles.count, frames.count <= 5 else { status = "This saved desktop no longer fits tiling. Update it before opening."; return true }
+            var offset = 0
+            var stacks: [[WindowReference]] = []
+            for (tile, paths) in section.saved.tiles.enumerated() {
+                let stack = Array(references[offset..<(offset + paths.count)])
+                stacks.append(stack); offset += paths.count
+                for reference in stack {
+                    guard let window = windows.first(where: { $0.reference == reference }) else { return true }
+                    placements.append(.init(window: window, frame: frames[tile]))
+                }
+            }
+            nextAssignments[section.display.id] = TilingAssignment(stacks: stacks)
+            remembered[key] = references
+        }
+        guard !token.isCancelled, setupGeneration == generation,
+              TilingDesktopCatalog.current().map(desktopContext) == setupDesktopContext else { return true }
+        let result = await arranger.placeForTiling(placements, token: token)
+        guard !token.isCancelled, setupGeneration == generation else { return true }
+        guard result.succeeded else { status = "\(setup.name): \(result.message)"; return true }
+        let selected = Set(placements.map { $0.window.reference })
+        for section in sections {
+            for window in windows where displayID(for: window) == section.display.id && !selected.contains(window.reference) { stopManaging(window.reference) }
+            assignments[section.display.id] = nextAssignments[section.display.id]
+            desks[stableKey(section.live)] = nextAssignments[section.display.id]
+            presentedStacks[section.display.id] = nextAssignments[section.display.id]?.stacks
+        }
+        rememberPlacedFrames(result, placements: placements)
+        for placement in placements { admit(placement.window) }
+        saveAdmission()
+        updatingPreferences = true
+        for section in sections { preferences.screens[stableKey(section.live)] = section.saved.settings }
+        updatingPreferences = false
+        if let data = try? JSONEncoder().encode(preferences.validated) { defaults.set(data, forKey: TilingPreferences.key) }
+        capturedDesktopSetups[setup.id, default: [:]].merge(remembered) { _, fresh in fresh }
+        currentWindows = await arranger.scanForTiling()
+        guard !token.isCancelled else { return true }
+        let scanned = Set(windows.map(\.reference))
+        membership.commit(membershipSnapshot(currentWindows.filter { scanned.contains($0.reference) }), displays: Set(sections.map { $0.display.id }))
+        if running && membership.needsReflow(membershipSnapshot(currentWindows)) { pendingMembershipCheck = true }
+        publishChoices(); updateOverlays()
+        status = "\(setup.name) restored on \(sections.count) visible desktops. Visit another desktop and open it there to restore that desktop. Other windows stay floating."
+        return true
+    }
+    private func finishSetup() {
+        applyingSetup = false
+        if pendingMembershipCheck { pendingMembershipCheck = false; checkWindowMembership() }
+        if running, let request = pendingLayouts.take() { tileNow(displayID: request.displayID) }
     }
 }

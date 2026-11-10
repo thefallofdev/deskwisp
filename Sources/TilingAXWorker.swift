@@ -347,6 +347,8 @@ final class TilingAXWorker: @unchecked Sendable {
     struct ScanResult: @unchecked Sendable {
         var windows: [WindowSnapshot] = []
         var minimums: [String: CGSize] = [:]
+        var workspaceSpaces: [WindowReference: [UInt64]] = [:]
+        var workspaceIncomplete = false
     }
     struct PlaceResult: @unchecked Sendable {
         var revision: UInt64 = 0
@@ -372,32 +374,71 @@ final class TilingAXWorker: @unchecked Sendable {
     }
     private var mutations = TilingMutationPolicy()
 
-    func scan(applications: [ApplicationSnapshot], primaryTop: CGFloat, screens: [CGRect]) async -> ScanResult {
+    func scan(applications: [ApplicationSnapshot], primaryTop: CGFloat, screens: [CGRect], verifyingVisibleWorkspace: Bool = false) async -> ScanResult {
         await withCheckedContinuation { continuation in
             queue.async {
-                guard AXIsProcessTrusted() else { continuation.resume(returning: ScanResult()); return }
+                guard AXIsProcessTrusted() else { continuation.resume(returning: ScanResult(workspaceIncomplete: verifyingVisibleWorkspace)); return }
                 let visible = Self.visibleReferences()
                 var result = ScanResult()
                 for app in applications where visible.contains(where: { $0.pid == app.pid }) {
                     let application = AXUIElementCreateApplication(app.pid)
                     AXUIElementSetMessagingTimeout(application, 0.15)
-                    let windows = Self.attribute(application, kAXWindowsAttribute) as? [AXUIElement] ?? []
+                    var windowList: CFTypeRef?
+                    let listStatus = AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &windowList)
+                    guard listStatus == .success, let windows = windowList as? [AXUIElement] else {
+                        if verifyingVisibleWorkspace { result.workspaceIncomplete = true }
+                        continue
+                    }
                     for window in windows {
                         AXUIElementSetMessagingTimeout(window, 0.15)
-                        guard let reference = Self.reference(for: window), reference.pid == app.pid, visible.contains(reference),
-                              Self.standardWindow(window) == true,
-                              (Self.attribute(window, "AXFullScreen") as? Bool) != true,
-                              (Self.attribute(window, kAXMinimizedAttribute) as? Bool) != true,
-                              let frame = Self.frame(of: window), frame.width > 100, frame.height > 80 else { continue }
+                        let observedReference = Self.reference(for: window)
+                        // Some apps return additional minimized or off-Space
+                        // objects. Only actual on-screen identities can verify
+                        // the current desktop; absence says nothing elsewhere.
+                        if let observedReference, !visible.contains(observedReference) { continue }
+                        let standard = Self.standardWindow(window)
+                        switch TilingWorkspaceReadPolicy.windowDecision(reference: observedReference, applicationPID: app.pid, visible: visible, standard: standard) {
+                        case .skip: continue
+                        case .unreadable:
+                            if verifyingVisibleWorkspace { result.workspaceIncomplete = true }
+                            continue
+                        case .inspect: break
+                        }
+                        guard let reference = observedReference else { continue }
+                        guard (Self.attribute(window, "AXFullScreen") as? Bool) != true,
+                              (Self.attribute(window, kAXMinimizedAttribute) as? Bool) != true else { continue }
+                        guard let frame = Self.frame(of: window) else {
+                            if verifyingVisibleWorkspace { result.workspaceIncomplete = true }
+                            continue
+                        }
+                        guard frame.width > 100, frame.height > 80 else { continue }
                         var resizable = DarwinBoolean(false), movable = DarwinBoolean(false)
-                        guard AXUIElementIsAttributeSettable(window, kAXSizeAttribute as CFString, &resizable) == .success,
-                              AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &movable) == .success,
+                        let sizeStatus = AXUIElementIsAttributeSettable(window, kAXSizeAttribute as CFString, &resizable)
+                        let positionStatus = AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &movable)
+                        if verifyingVisibleWorkspace && [sizeStatus, positionStatus].contains(where: { $0 == .cannotComplete || $0 == .invalidUIElement }) { result.workspaceIncomplete = true }
+                        guard sizeStatus == .success, positionStatus == .success,
                               resizable.boolValue, movable.boolValue else { continue }
                         let cocoaFrame = Self.flip(frame, primaryTop: primaryTop)
                         guard screens.contains(where: { $0.intersects(cocoaFrame) }) else { continue }
                         result.windows.append(WindowSnapshot(element: window, reference: reference, path: app.path, frame: cocoaFrame))
+                        if verifyingVisibleWorkspace {
+                            let spaces = SLSCopySpacesForWindows(cid, 0x7, [NSNumber(value: reference.id)] as CFArray).takeRetainedValue() as? [NSNumber] ?? []
+                            result.workspaceSpaces[reference] = spaces.map(\.uint64Value)
+                        }
                         let minimum = Self.minimumSize(of: window, learned: result.minimums[app.path])
                         result.minimums[app.path] = minimum
+                    }
+                }
+                if verifyingVisibleWorkspace {
+                    let after = Self.visibleReferences()
+                    result.workspaceIncomplete = !TilingWorkspaceReadPolicy.isComplete(before: visible, after: after,
+                        applicationPIDs: Set(applications.map(\.pid)), unreadable: result.workspaceIncomplete)
+                    for window in result.windows {
+                        let expected = Self.flip(window.frame, primaryTop: primaryTop)
+                        guard Self.reference(for: window.element) == window.reference,
+                              let actual = Self.frame(of: window.element), TilingMutationPolicy.frameIsUnchanged(actual, lastCommanded: expected) else {
+                            result.workspaceIncomplete = true; break
+                        }
                     }
                 }
                 continuation.resume(returning: result)

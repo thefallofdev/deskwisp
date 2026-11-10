@@ -31,7 +31,7 @@ import Observation
     init() {
         tiling.preferences.enabled = true
         tiling.running = true
-        tiling.status = "Automatic tiling is on. New windows find their place on each display."
+        tiling.status = "Automatic tiling is on. Each display keeps its own layout."
         tiling.activeAppName = "Terminal"
         tiling.activeAppPath = "/System/Applications/Utilities/Terminal.app"
         tiling.windowChoices = [
@@ -44,6 +44,42 @@ import Observation
                 TilingSetupDisplay(id: "demo-external", name: "External Display", settings: TilingScreenSettings(), tiles: [["/System/Applications/Utilities/Terminal.app"], ["/System/Applications/Calendar.app"], ["/System/Applications/Notes.app"]])
             ])
         ]
+    }
+
+    func showDockedDesktops(capturing: Bool = false) {
+        displays.append(DisplayChoice(id: "demo-portrait", number: 3, name: "Portrait Display",
+                                      frame: CGRect(x: -1440, y: 0, width: 1440, height: 2560),
+                                      visibleFrame: CGRect(x: -1440, y: 25, width: 1440, height: 2535)))
+        tiling.running = false
+        tiling.preferences.newWindows = .float
+        tiling.running = true
+        tiling.windowChoices.append(TiledWindowChoice(id: WindowReference(id: 4, pid: 4), name: "Google Chrome", path: "/Applications/Google Chrome.app", displayID: targetDisplay, tile: nil, stackCount: 0, isFloating: true))
+        let chrome = "/Applications/Google Chrome.app"
+        let calendar = "/System/Applications/Calendar.app"
+        let notes = "/System/Applications/Notes.app"
+        let terminal = "/System/Applications/Utilities/Terminal.app"
+        let royal = "/Applications/Royal TSX.app"
+        let desktopTiles: [[[[String]]]] = [
+            [[[chrome]], [[calendar], [notes]]],
+            [[[terminal], [calendar], [notes]], [[chrome], [chrome]]],
+            [[[royal], [terminal]], []]
+        ]
+        let saved: [TilingSetupDisplay] = displays.enumerated().map { displayIndex, display in
+            TilingSetupDisplay(id: display.id, name: display.name, settings: TilingScreenSettings(), tiles: [], desktops:
+                desktopTiles[displayIndex].enumerated().map { desktopIndex, tiles in
+                    TilingSetupDesktop(id: "00000000-0000-0000-0000-\(String(format: "%012d", displayIndex * 2 + desktopIndex + 1))",
+                                       ordinal: desktopIndex + 1, settings: TilingScreenSettings(), tiles: tiles, verifiedVisibleCapture: true)
+                })
+        }
+        tiling.setups = [TilingSetup(name: "Default-Docked", displays: saved)]
+        tiling.capturingSetup = capturing
+        tiling.setupCaptureProgress = capturing ? [
+            "3 of 6 desktops captured",
+            "Built-in Retina Display: Desktop 1 captured · Desktop 2 remaining",
+            "External Display: Desktop 1 captured · Desktop 2 remaining",
+            "Portrait Display: Desktop 1 captured · Desktop 2 remaining"
+        ] : []
+        tiling.status = capturing ? "Visit each remaining desktop to finish capturing this setup." : "Default-Docked saves 6 verified desktops on 3 displays. New windows stay floating."
     }
 
     // Actions are inert: the exporter renders the shipping views, not a running

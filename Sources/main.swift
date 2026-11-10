@@ -8,6 +8,7 @@ import SwiftUI
     var toggleItem: NSMenuItem!
     let popover = NSPopover()
     var statusMenu: NSMenu!
+    var captureWindowBehavior: NSWindow.CollectionBehavior?
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         model = AppModel()
@@ -16,6 +17,17 @@ import SwiftUI
         window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 940, height: 750)
         window.contentView = NSHostingView(rootView: RootView(model: model, initialPage: .layouts))
         window.center()
+        model.tiling.onCaptureSessionChanged = { [weak self] capturing in
+            guard let self else { return }
+            if capturing {
+                self.captureWindowBehavior = self.window.collectionBehavior
+                self.window.collectionBehavior.remove(.moveToActiveSpace)
+                self.window.collectionBehavior.insert(.canJoinAllSpaces)
+            } else if let previous = self.captureWindowBehavior {
+                self.window.collectionBehavior = previous
+                self.captureWindowBehavior = nil
+            }
+        }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = NSImage(systemSymbolName: "wind", accessibilityDescription: "DeskWisp")
         let menu = NSMenu()

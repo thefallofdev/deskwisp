@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.6.4, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.7.1, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -23,7 +23,9 @@ This build is locally signed. Rebuilding can invalidate its macOS permission ent
 
 The default **Tiling** page and menu-bar popover follow Shoji’s four-layout workflow. Choose a display, Grid / Columns / Rows / Side, a window capacity, the main window’s share and spacing. The preview responds immediately. While you adjust spacing, placements finish in order and then apply the latest value on the selected display, preserving app-to-tile assignments. Portrait and ultrawide displays adapt their geometry; settings are remembered per display, Space and orientation.
 
-**Tile now** arranges the current visible windows once. For ongoing arrangement, turn on **Automatic tiling** and start DeskWisp’s tools. New windows get a tile; when full, they stack in the active tile or float according to your overflow choice. Closing or minimizing a window lets the remaining windows reflow. Explicit Pause and Undo cancel queued moves. App launch remains paused and never moves windows by itself.
+**Tile now** reflows the eligible windows on the visible desktops once. For ongoing arrangement, turn on **Automatic tiling** and start DeskWisp’s tools. **New windows → Join tiling** retains the original behavior. Choose **Float** to keep one-off windows at their native position, including an extra window from an app already tiled. Use **Windows & stacks → Add to tiling** to admit an individual window. Retiling, spacing edits and Space changes respect that choice. Closing or minimizing a managed window lets the remaining tiles reflow. Explicit Pause and Undo cancel queued moves. App launch remains paused and never moves windows by itself.
+
+Float preserves the exact managed windows across a DeskWisp restart in the same login session. A replacement window or a restarted application does not inherit membership merely because its app name matches; use Add to tiling or explicitly open its saved Setup. The local session ledger validates the window ID, owner process, app path and owner launch date; no document titles or contents are read or saved.
 
 Browser profile menus, extension popups, dialogs and sheets keep their native focus. Automatic reflow reacts to changes in eligible document windows; temporary popups and unchanged window scans do not raise the document window beneath them.
 
@@ -35,7 +37,7 @@ The menu-bar panel measures its size before opening and follows the monitor cont
 
 Appearance controls include active/all borders or glow, color and thickness, hover actions, optional hover focus, and space reserved along a display edge. Learned application minimum sizes can be reviewed and forgotten. Windows that refuse a tile remain floating after the attempted transaction is rolled back.
 
-**Setups** save the apps and tile/display assignments across your screens. Opening one launches missing apps, unhides included apps, checks every window before moving, and hides other apps without quitting. It saves no window titles or documents. A missing display or ambiguous duplicate-app window stops application with an explanation. Undo also unhides apps hidden by the setup.
+**Setups** guide you through the normal desktops across connected monitors. macOS exposes Accessibility windows on visible desktops, so visit each desktop using your usual shortcuts while DeskWisp stages its windows. The settings panel stays available across desktops during the guide; automatic window movement and tiling shortcuts are suspended, while mouse and Spaces controls remain available. Nothing is saved until every desktop is verified. No window titles or documents are saved.
 
 Keyboard settings record only while their control is focused. Defaults use **⌃⌥** plus arrows to swap, Return for primary, brackets for windows, backtick for stacks, Z / D / P for Focus / No peek / Clean Space, R to retile and T to toggle tiling. **⌃⌥⌘1–5** changes capacity; **⌥Tab** opens Tab View. Each can change or turn off. Reserved Spaces, screenshots, duplicate bindings and enabled macOS shortcuts stay protected.
 
@@ -45,11 +47,14 @@ DeskWisp independently implements this workflow and keeps its own identity. The 
 
 ## Setups: save your tiled desk
 
-1. Arrange the apps you want using **Tiling**, including which app is main, tile stacks, the layout, proportions and spacing on each display.
-2. Open **Setups**, enter a name such as “Daily desk”, and choose **Save current setup**. This captures occupied tiles across your connected displays, rather than only the selected display.
-3. Choose **Open setup** to return to it. DeskWisp launches missing apps, unhides included apps and restores their tile/display assignments and tiling settings. Other apps are hidden without quitting; **Undo** restores positions and unhides them.
+1. Arrange your existing workspace on each monitor and desktop, then start DeskWisp’s tools. Hidden, minimized, full-screen, excluded and explicitly floated windows are left out.
+2. Open **Setups**, enter a name and choose **Capture setup**, or choose **Capture all desktops** on an existing setup.
+3. Visit each desktop on each connected monitor using your usual Spaces shortcuts. DeskWisp captures each desktop while visible and shows the verified count. It never switches desktops or rearranges windows during capture. Windows opened after the guide starts are excluded from this capture.
+4. The setup is saved only after every desktop in that capture has been verified. **Cancel** discards the draft and keeps the previous setup unchanged. Moving a captured window, changing display/desktop topology, pausing tools or unreadable windows stops the pass safely. Old unavailable saved sections are retained.
+5. Expand **Saved desktops** to inspect each monitor’s desktop, app and window counts. Older unverified records are labeled **Needs verification**, rather than treated as empty. App counts represent distinct apps; window counts include multiple windows from one app.
+6. Choose **Open setup** to restore the saved sections on desktops currently visible across your monitors. To restore another desktop, visit it and open the setup again. Missing apps may launch; other windows remain floating. **Undo** restores visible window positions and pauses automatic tiling.
 
-Use **Update from current desk** after changing an arrangement. Each setup can also be renamed or deleted. Setups save application paths and tile membership, not documents, window titles, window contents or screenshots. Reopening a setup cannot reopen a particular note, browser tab or document. If several windows from one app are ambiguous after relaunch, DeskWisp asks for a fresh capture instead of guessing. Missing displays must be reconnected or the setup updated.
+Capture intentionally includes eligible existing windows that were open when the guide started, including previously unadmitted windows on another desktop. New windows opened afterward do not join. Setups store app paths, verified desktop/display identities and normalized tile geometry; they do not reopen a particular note, browser tab or document. Ambiguous same-app windows are refused instead of guessed. Full-screen Spaces are excluded, and windows are never pulled across Spaces. Physical docking, desktop recreation and broader OS/app compatibility still require separate live coverage.
 
 **Tiling** and **Setups** are the only window-layout tabs. The old Saved layouts and One window editors, their menu actions and saved-layout reconnect automation have been retired. Their old local preferences are retained untouched, but are no longer applied. Setups open explicitly; they do not automatically run when a display reconnects.
 

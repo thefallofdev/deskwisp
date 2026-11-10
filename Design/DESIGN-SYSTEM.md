@@ -20,7 +20,7 @@ The design applies principles from Emil Kowalski's public skill collection to a 
 - A page names its job, then gives one short explanation. No dashboard metrics or decorative activity charts.
 - Setting rows group label, explanation, and control. Secondary detail stays beside the setting it explains.
 - Mouse triggers are readable; actions are editable menus. Defaults reflect the user's real mappings.
-- A setup is a saved value: name, application paths, occupied tiles and display-specific tiling settings. It saves no documents or window contents.
+- A setup is a saved value: name, application paths, occupied tiles, normalized geometry and desktop-specific settings under stable display and desktop identities. Coverage and window counts make its scope visible. It saves no documents or window contents.
 - Window layouts open with four visual tiling families, an explicit display, capacity, proportions and spacing. Focus modes and automatic overflow controls follow; advanced appearance, exclusions and shortcuts live in disclosures. Setups is the only other segment; it captures and restores the current tiled desk.
 - Slot contents adapt to compact rows; the preview responds directly to spacing and arrangement changes.
 - The sidebar gives access to real modules only. General settings explain the actual permissions and current input conflicts.
@@ -56,3 +56,9 @@ The design applies principles from Emil Kowalski's public skill collection to a 
 | Simple ease-out on each wheel event | Velocity-continuous glide, cadence-based travel, display-linked delivery | Blend wheel turns and reduce effort across long documents. |
 
 Chosen identity: concept B, teal window and wisp. Original GPT Image assets and generation prompts are in Brand/. The menu-bar wind symbol uses SF Symbols for legibility at small sizes.
+
+## DeskWisp 0.7 workspace membership
+
+- New windows can float independently of overflow. Explicit Add to tiling admits only the chosen window; app-wide exclusions remain separate.
+- Setups guide desktop visits because AX enumeration is limited to visible Spaces. The panel follows across desktops during the guide, which stages verified captures and commits only after complete coverage. Updates preserve unavailable sections; Cancel or a failed inventory retains the previous setup.
+- Open setup restores visible desktop sections explicitly and leaves other windows floating. The interface explains visiting another desktop before restoring its section.

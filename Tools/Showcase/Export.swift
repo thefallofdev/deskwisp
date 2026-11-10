@@ -33,7 +33,14 @@ import SwiftUI
             (.layouts, "09-tiling-menu", nil),
             (.layouts, "10-layout-shortcuts", nil),
             (.layouts, "11-menu-first-open", nil),
-            (.layouts, "12-menu-short-screen", nil)
+            (.layouts, "12-menu-short-screen", nil),
+            (.layouts, "13-floating-windows", .tiling),
+            (.layouts, "13-floating-windows-compact", .tiling),
+            (.layouts, "14-all-desktop-setup", .setups),
+            (.layouts, "14-all-desktop-setup-compact", .setups),
+            (.layouts, "15-saved-desktops", nil),
+            (.layouts, "16-setup-capture", .setups),
+            (.layouts, "16-setup-capture-compact", .setups)
         ]
         for dark in [true, false] {
             let theme = dark ? "dark" : "light"
@@ -49,10 +56,14 @@ import SwiftUI
                 }
                 let model = AppModel()
                 if let layoutMode { model.layoutMode = layoutMode }
+                if ["13-", "14-", "15-", "16-"].contains(where: { name.hasPrefix($0) }) {
+                    model.showDockedDesktops(capturing: name.hasPrefix("16-setup-capture"))
+                }
                 let size: CGSize
                 switch name {
                 case "09-tiling-menu": size = CGSize(width: 340, height: 650)
                 case "10-layout-shortcuts": size = CGSize(width: 680, height: 1040)
+                case "15-saved-desktops": size = CGSize(width: 840, height: 1080)
                 case "11-menu-first-open", "12-menu-short-screen":
                     size = popoverSize(model: model, shortScreen: name == "12-menu-short-screen")
                 default: size = CGSize(width: name.hasSuffix("compact") ? 940 : 1060, height: height)
@@ -61,6 +72,7 @@ import SwiftUI
                 switch name {
                 case "09-tiling-menu": content = AnyView(TilingMenuView(model: model, onOpen: {}).frame(width: size.width, height: size.height, alignment: .top).background(Design.canvas))
                 case "10-layout-shortcuts": content = AnyView(ScrollView { TilingShortcutGuide(controller: model.tiling).padding(22) }.frame(width: size.width, height: size.height).background(Design.canvas))
+                case "15-saved-desktops": content = AnyView(ScrollView { TilingSetupsView(controller: model.tiling, expandSavedDesktops: true).padding(32) }.frame(width: size.width, height: size.height).background(Design.canvas))
                 case "11-menu-first-open", "12-menu-short-screen":
                     content = AnyView(TilingPopoverViewport(size: size) {
                         TilingMenuView(model: model, width: size.width, onOpen: {})

@@ -26,7 +26,8 @@ struct TilingDisplaySelector: View {
                         Button("Start tools to resume") { model.toggleActive() }
                             .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(Design.accent)
                     } else {
-                        Text("New windows find their place.").font(.system(size: 10)).foregroundStyle(.secondary)
+                        Text(model.tiling.preferences.newWindows == .float ? "New windows stay floating." : "New windows join tiling.")
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
                     }
                 }
             }.padding(16)
@@ -82,7 +83,15 @@ struct TilingSettingsView: View {
             }
             TilingQuickActions(controller: controller)
             Card {
-                SettingRow(title: "When the screen is full", note: controller.preferences.stackOverflow ? "New windows stack in the tile you’re using. Cycle through them with the stack shortcuts." : "Extra windows keep their current positions until a tile becomes available.") {
+                SettingRow(title: "New windows", note: controller.preferences.newWindows == .float ? "New windows keep their position until you choose Add to tiling. Windows already tiled stay managed." : "New windows join the current display’s layout automatically while tiling is on.") {
+                    Picker("New windows", selection: preferenceBinding(\.newWindows)) {
+                        Text("Float").tag(TilingNewWindows.float)
+                        Text("Join tiling").tag(TilingNewWindows.joinTiling)
+                    }.labelsHidden().frame(width: 165)
+                        .help("Choose whether newly opened windows stay floating or join automatic tiling.")
+                }
+                Divider().padding(.horizontal, 18)
+                SettingRow(title: "When the screen is full", note: controller.preferences.stackOverflow ? "Windows added to tiling stack in the tile you’re using. Cycle through them with the stack shortcuts." : "Windows added to a full layout keep their position until a tile becomes available.") {
                     Picker("When the screen is full", selection: preferenceBinding(\.stackOverflow)) {
                         Text("Stack in active tile").tag(true)
                         Text("Float").tag(false)
@@ -384,7 +393,7 @@ struct TilingWindowsList: View {
     var body: some View {
         Card {
             if windows.isEmpty {
-                Text("Open an app window on this display, then choose Tile now.")
+                Text("Open an app window on this display to manage it here.")
                     .font(.system(size: 12)).foregroundStyle(.secondary).padding(18)
             } else {
                 ForEach(windows) { window in
@@ -404,10 +413,15 @@ struct TilingWindowsList: View {
                         Menu {
                             Button("Make main window") { controller.promote(reference: window.id) }.disabled(window.isFloating)
                             Button("Move to next display") { controller.moveToNextDisplay(reference: window.id) }
+                            if window.isFloating {
+                                Button("Add to tiling") { controller.addWindowToTiling(reference: window.id) }
+                                    .disabled(controller.preferences.excludedApps.contains(window.path))
+                                    .help(controller.preferences.excludedApps.contains(window.path) ? "Include this app in tiling before adding its window." : "Add this window to the current desktop’s tiling.")
+                            } else {
+                                Button("Float window") { controller.floatWindow(reference: window.id) }
+                            }
                             if controller.preferences.excludedApps.contains(window.path) {
                                 Button("Tile this app") { controller.toggleApp(path: window.path) }
-                            } else {
-                                Button(window.isFloating ? "Return to tiling" : "Float window") { controller.floatWindow(reference: window.id) }
                             }
                             Divider()
                             Button("Close window") { controller.closeWindow(reference: window.id) }
@@ -529,20 +543,46 @@ struct TilingActions: View {
 
 struct TilingSetupsView: View {
     @Bindable var controller: TilingController
+    var expandSavedDesktops = false
     @ViewState private var name = ""
+    @ViewState private var pendingSaveName: String?
+    @ViewState private var setupCountBeforeSave = 0
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Card {
                 VStack(alignment: .leading, spacing: 13) {
-                    Label("Your desk, ready in a click", systemImage: "rectangle.3.group")
+                    Label("Capture your desktop setup", systemImage: "rectangle.3.group")
                         .font(.system(size: 14, weight: .semibold))
-                    Text("Save the apps, their tile positions, layout and spacing on every connected display. Open a setup to launch missing apps and restore that arrangement.")
+                    Text("Capture existing windows, layout and spacing across your displays. Visit each desktop with your usual shortcuts so DeskWisp can read its visible windows without moving them. Windows opened after you start stay out of this capture.")
                         .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         TextField("Setup name", text: $name).textFieldStyle(.roundedBorder)
-                            .onSubmit(save)
-                        Button("Save current setup", action: save).buttonStyle(QuietButtonStyle())
-                            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .onSubmit(save).disabled(controller.capturingSetup)
+                        Button("Capture setup", action: save).buttonStyle(QuietButtonStyle())
+                            .disabled(controller.capturingSetup || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if controller.capturingSetup {
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack(spacing: 9) {
+                                ProgressView().controlSize(.small)
+                                Text("Visit each desktop").font(.system(size: 12, weight: .medium))
+                                Spacer(minLength: 0)
+                                Button("Cancel") { controller.cancelSetupCapture() }.buttonStyle(QuietButtonStyle())
+                            }
+                            Text("Switch desktops on each display using your usual shortcuts. Visible desktops are captured automatically.")
+                                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 5) {
+                                if controller.setupCaptureProgress.isEmpty {
+                                    Text(controller.status).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    ForEach(Array(controller.setupCaptureProgress.enumerated()), id: \.offset) { _, progress in
+                                        Text(progress).font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                            }
+                            Text("You can minimize or close this window while capture continues. The setup saves only when all desktops are captured; Cancel discards this capture and leaves saved setups unchanged.")
+                                .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }.padding(18)
             }
@@ -550,22 +590,39 @@ struct TilingSetupsView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "rectangle.stack.badge.plus").font(.system(size: 27, weight: .light)).foregroundStyle(.secondary)
                     Text("A setup for each kind of day").font(.system(size: 13, weight: .medium))
-                    Text("Arrange your windows, give the setup a name, and save it here.")
+                    Text("Arrange your desktops, name the setup, then visit each desktop to capture it.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity).padding(.vertical, 42)
             } else {
                 SectionCaption(text: "Saved setups")
                 ForEach(controller.setups) { setup in
-                    TilingSetupRow(controller: controller, setup: setup)
+                    TilingSetupRow(controller: controller, setup: setup, expanded: expandSavedDesktops)
                 }
             }
-            Text("Setups stay on this Mac. Opening one hides other apps without quitting them; Undo brings them back. Setups never save documents, window contents, titles or screenshots.")
+            Text(explanation)
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        .onChange(of: controller.capturingSetup) { _, capturing in
+            guard !capturing, let savedName = pendingSaveName else { return }
+            if controller.setups.count > setupCountBeforeSave,
+               controller.setups.contains(where: { $0.name == savedName }), name.trimmingCharacters(in: .whitespacesAndNewlines) == savedName {
+                name = ""
+            }
+            pendingSaveName = nil
+        }
+    }
+    private var explanation: String {
+        let legacy = controller.setups.contains { $0.displays.contains { $0.desktops == nil } }
+        return "Open setup opens the saved apps and restores windows on the desktops currently visible on your displays. To restore another desktop, switch to it and open the setup again. All-desktop setups leave other apps as they are. " +
+            (legacy ? "Legacy visible-desktop setups can hide other apps without quitting them; Undo brings them back. " : "") +
+            "Setups stay on this Mac and never save documents, window contents, titles or screenshots."
     }
     private func save() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !controller.capturingSetup, !trimmed.isEmpty else { return }
+        pendingSaveName = trimmed
+        setupCountBeforeSave = controller.setups.count
         controller.saveSetup(name: name)
-        name = ""
     }
 }
 
@@ -574,35 +631,106 @@ private struct TilingSetupRow: View {
     let setup: TilingSetup
     @ViewState private var renaming = false
     @ViewState private var newName = ""
+    @ViewState private var showDesktops = false
+    init(controller: TilingController, setup: TilingSetup, expanded: Bool = false) {
+        self.controller = controller
+        self.setup = setup
+        _showDesktops = ViewState(initialValue: expanded)
+    }
     var body: some View {
         Card {
-            HStack(spacing: 14) {
-                Image(systemName: "rectangle.3.group").font(.system(size: 22, weight: .light)).foregroundStyle(Design.accent).frame(width: 33)
-                VStack(alignment: .leading, spacing: 5) {
-                    if renaming {
-                        TextField("Setup name", text: $newName).textFieldStyle(.roundedBorder).onSubmit {
-                            controller.renameSetup(id: setup.id, name: newName); renaming = false
+            VStack(alignment: .leading, spacing: 13) {
+                HStack(spacing: 14) {
+                    Image(systemName: "rectangle.3.group").font(.system(size: 22, weight: .light)).foregroundStyle(Design.accent).frame(width: 33)
+                    VStack(alignment: .leading, spacing: 5) {
+                        if renaming {
+                            TextField("Setup name", text: $newName).textFieldStyle(.roundedBorder).onSubmit {
+                                rename()
+                            }.disabled(controller.capturingSetup)
+                        } else {
+                            Text(setup.name).font(.system(size: 13, weight: .medium))
                         }
-                    } else {
-                        Text(setup.name).font(.system(size: 13, weight: .medium))
+                        Text(summary).font(.system(size: 11)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("\(setup.appCount) apps · \(setup.displays.count) \(setup.displays.count == 1 ? "display" : "displays")")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                    Spacer(minLength: 6)
+                    if renaming {
+                        Button("Save", action: rename).buttonStyle(QuietButtonStyle()).disabled(controller.capturingSetup)
+                    } else {
+                        Button("Open setup") { controller.activateSetup(id: setup.id) }.buttonStyle(QuietButtonStyle())
+                            .disabled(controller.capturingSetup)
+                        Menu {
+                            Button("Capture all desktops") { controller.updateSetup(id: setup.id) }
+                            Button("Rename…") { newName = setup.name; renaming = true }
+                            Divider()
+                            Button("Delete setup", role: .destructive) { controller.deleteSetup(id: setup.id) }
+                        } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 22)
+                            .accessibilityLabel("Actions for \(setup.name)").disabled(controller.capturingSetup)
+                    }
                 }
-                Spacer(minLength: 6)
-                if renaming {
-                    Button("Save") { controller.renameSetup(id: setup.id, name: newName); renaming = false }.buttonStyle(QuietButtonStyle())
-                } else {
-                    Button("Open setup") { controller.activateSetup(id: setup.id) }.buttonStyle(QuietButtonStyle())
-                    Menu {
-                        Button("Update from current desk") { controller.updateSetup(id: setup.id) }
-                        Button("Rename…") { newName = setup.name; renaming = true }
-                        Divider()
-                        Button("Delete setup", role: .destructive) { controller.deleteSetup(id: setup.id) }
-                    } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 22).accessibilityLabel("Actions for \(setup.name)")
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(controller.setupCoverage(for: setup).enumerated()), id: \.offset) { _, coverage in
+                        Text(coverage).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                DisclosureGroup("Saved desktops", isExpanded: $showDesktops) {
+                    savedDesktops.padding(.top, 9)
+                }.font(.system(size: 11, weight: .medium))
             }.padding(18)
         }
+    }
+    private var summary: String {
+        let apps = "\(setup.appCount) \(setup.appCount == 1 ? "app" : "apps")"
+        if setup.displays.allSatisfy({ $0.desktops == nil }) { return "\(apps) · Visible desktops only (legacy)" }
+        guard setup.verifiedDesktopCount > 0 else { return "Needs verification · Capture all desktops" }
+        return "\(apps) · \(setup.verifiedDesktopCount) verified \(setup.verifiedDesktopCount == 1 ? "desktop" : "desktops") · \(setup.windowCount) \(setup.windowCount == 1 ? "window" : "windows")" +
+            (setup.needsDesktopVerification ? " · Needs verification" : "")
+    }
+    private var savedDesktops: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            ForEach(setup.displays) { display in
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(display.name).font(.system(size: 12, weight: .medium))
+                    if let desktops = display.desktops {
+                        ForEach(desktops) { desktop in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text("Desktop \(desktop.ordinal)").font(.system(size: 11, weight: .medium))
+                                    Spacer(minLength: 8)
+                                    if desktop.verifiedVisibleCapture {
+                                        let appCount = Set(desktop.tiles.flatMap { $0 }).count
+                                        Text("\(appCount) \(appCount == 1 ? "app" : "apps") · \(desktop.windowCount) \(desktop.windowCount == 1 ? "window" : "windows")")
+                                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                                    } else {
+                                        Text("Needs verification").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                                    }
+                                }
+                                Text(desktop.verifiedVisibleCapture ? appsDescription(desktop.tiles) : "Visit this desktop during capture to verify its windows.")
+                                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }.padding(.leading, 12).padding(.vertical, 3)
+                        }
+                    } else {
+                        Text("Visible desktop only (legacy)").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(appsDescription(display.tiles)).font(.system(size: 11)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+    private func appsDescription(_ tiles: [[String]]) -> String {
+        let windows = Dictionary(grouping: tiles.flatMap { $0 }, by: { $0 })
+        guard !windows.isEmpty else { return "No tiled windows on this desktop." }
+        return windows.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { path in
+            let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            let count = windows[path]?.count ?? 0
+            return count > 1 ? "\(name) (\(count) windows)" : name
+        }.joined(separator: ", ")
+    }
+    private func rename() {
+        guard !controller.capturingSetup else { return }
+        controller.renameSetup(id: setup.id, name: newName); renaming = false
     }
 }
 
@@ -634,7 +762,7 @@ struct TilingMenuView: View {
                 Image(systemName: "wind").font(.system(size: 20)).foregroundStyle(Design.accent)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("DeskWisp").font(.system(size: 14, weight: .semibold))
-                    Text(controller.running ? "Tiling \(controller.windows(for: model.targetDisplay).count) windows" : "Tiling paused")
+                    Text(controller.running ? "Tiling \(controller.windows(for: model.targetDisplay).filter { !$0.isFloating }.count) windows" : "Tiling paused")
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -670,7 +798,7 @@ struct TilingMenuView: View {
                         Button(setup.name) { controller.activateSetup(id: setup.id) }
                     }
                 } label: { Label("Open setup", systemImage: "rectangle.3.group").frame(maxWidth: .infinity, alignment: .leading) }
-                    .font(.system(size: 11))
+                    .font(.system(size: 11)).disabled(controller.capturingSetup)
             }
             Divider()
             HStack {

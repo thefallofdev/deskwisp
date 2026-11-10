@@ -40,6 +40,14 @@ enum TilingCrossDisplayOverflow: String, Codable, CaseIterable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
+enum TilingNewWindows: String, Codable, CaseIterable, Identifiable {
+    case joinTiling, `float`
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .joinTiling: "Join tiling"; case .float: "Float" }
+    }
+}
+
 enum TilingDirection: String, CaseIterable {
     case left, right, up, down
 }
@@ -78,6 +86,7 @@ extension TilingScreenSettings {
 
 struct TilingPreferences: Codable, Equatable {
     var enabled = false
+    var newWindows = TilingNewWindows.joinTiling
     var stackOverflow = true
     var quickActions = true
     var focusFollowsMouse = false
@@ -112,12 +121,13 @@ struct TilingPreferences: Codable, Equatable {
 
 extension TilingPreferences {
     private enum CodingKeys: String, CodingKey {
-        case enabled, stackOverflow, quickActions, focusFollowsMouse, keyboardEnabled, noPeek, highlight, highlightColor
+        case enabled, newWindows, stackOverflow, quickActions, focusFollowsMouse, keyboardEnabled, noPeek, highlight, highlightColor
         case borderWidth, dimAmount, blurInactive, cleanSpaceColor, crossDisplayOverflow, excludedApps, screens
     }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         enabled = (try? values.decode(Bool.self, forKey: .enabled)) ?? false
+        newWindows = (try? values.decode(TilingNewWindows.self, forKey: .newWindows)) ?? .joinTiling
         stackOverflow = (try? values.decode(Bool.self, forKey: .stackOverflow)) ?? true
         quickActions = (try? values.decode(Bool.self, forKey: .quickActions)) ?? true
         focusFollowsMouse = (try? values.decode(Bool.self, forKey: .focusFollowsMouse)) ?? false
