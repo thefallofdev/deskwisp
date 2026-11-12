@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.7.1, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.7.2, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -56,7 +56,9 @@ DeskWisp independently implements this workflow and keeps its own identity. The 
 
 Capture intentionally includes eligible existing windows that were open when the guide started, including previously unadmitted windows on another desktop. New windows opened afterward do not join. Setups store app paths, verified desktop/display identities and normalized tile geometry; they do not reopen a particular note, browser tab or document. Ambiguous same-app windows are refused instead of guessed. Full-screen Spaces are excluded, and windows are never pulled across Spaces. Physical docking, desktop recreation and broader OS/app compatibility still require separate live coverage.
 
-**Tiling** and **Setups** are the only window-layout tabs. The old Saved layouts and One window editors, their menu actions and saved-layout reconnect automation have been retired. Their old local preferences are retained untouched, but are no longer applied. Setups open explicitly; they do not automatically run when a display reconnects.
+When displays reconnect, automatic tiling waits for their work areas to settle. It remembers the tile order for each display arrangement and restores managed windows as they become visible on their desktops. Windows opened with **Float** stay floating until you add them explicitly.
+
+**Tiling** and **Setups** are the window-layout tabs. Saved setups open explicitly. Open a setup when you want to apply its saved layout to the currently visible desktops.
 
 ## Mouse and Spaces
 

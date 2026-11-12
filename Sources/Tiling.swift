@@ -355,6 +355,11 @@ struct TilingAssignment: Equatable {
     }
     mutating func restore(stacks: [[WindowReference]]) { self = Self(stacks: stacks) }
 
+    mutating func remove(_ reference: WindowReference) {
+        stacks = stacks.map { $0.filter { $0 != reference } }.filter { !$0.isEmpty }
+        floating.removeAll { $0 == reference }
+    }
+
     mutating func reconcile(_ references: [WindowReference], capacity: Int, active: WindowReference?, stackOverflow: Bool) {
         let capacity = min(5, max(1, capacity))
         let previous = Set(windows)

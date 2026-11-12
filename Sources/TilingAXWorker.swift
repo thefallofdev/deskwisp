@@ -21,6 +21,34 @@ struct TilingMembershipTracker {
     mutating func reset() { snapshot = nil }
 }
 
+struct TilingDisplayTransition {
+    private(set) var displays: [DisplayChoice]
+    private(set) var settlesAt: TimeInterval?
+
+    init(displays: [DisplayChoice] = []) {
+        self.displays = displays
+    }
+
+    // A dock can report its displays and usable frames in several steps.
+    // Count the quiet interval from the most recent distinct snapshot.
+    mutating func observe(_ displays: [DisplayChoice], now: TimeInterval, force: Bool = false) -> Bool {
+        guard force || displays != self.displays else { return false }
+        self.displays = displays
+        settlesAt = now + 0.8
+        return true
+    }
+
+    mutating func finish(now: TimeInterval) -> Bool {
+        guard let settlesAt, now >= settlesAt else { return false }
+        self.settlesAt = nil
+        return true
+    }
+
+    mutating func cancel() {
+        settlesAt = nil
+    }
+}
+
 enum TilingWindowEventPolicy {
     // Unknown creation metadata gets a read-only membership check. A menu,
     // dialog, sheet or panel with a known role never becomes a document tile.

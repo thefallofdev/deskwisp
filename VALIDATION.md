@@ -1,5 +1,12 @@
 # DeskWisp validation
 
+## 0.7.2 — preserve managed tiles on reconnect, 12 November 2026
+
+- In the reported failure, Terminal retained its exact admission. The same Notes and Calendar windows had lost theirs, so Terminal filled display 2's Desktop 1. Opening Default - Docked restored all three. The triggering system event was not recorded.
+- The correction invalidates geometry from the previous display context, waits for the work areas to settle, and keeps exact window admission and per-desktop slot order available while windows return. Automatic placement still uses visible windows on their current desktops.
+- All 146 local tests pass, including repeated monitor arrivals, wake, cancellation and partial window return. The optimized isolated build, non-posting self-test, strict code-signature verification and showcase typecheck pass. [Hosted checks passed on code commit 23da83e](https://github.com/thefallofdev/deskwisp/actions/runs/43265830617).
+- Installed build 17 and restarted the unchanged app after the owner refreshed its existing grant. Executable SHA-256: `03d8fc8be8475cd5dea6537ea11086f91ec9679c60c7db0713ac63336517cecf`. Tools are active with Automatic tiling and Float. An independent inventory confirmed that Notes, Calendar, Terminal, Chrome and ChatGPT retained the same exact window identities and frames on the connected displays after startup. The owner deferred the physical unplug/replug test. A dock cycle, newly opened windows on this build and physical mouse input remain to be verified.
+
 ## 0.7.1 — guided desktop capture correction, 10 November 2026
 
 - The first 0.7 live capture reported six desktop records but saved only the five current-desktop windows. The owner confirmed windows on other desktops were missing. A separate identity-only CG inventory found Royal TSX’s large nonhidden window on display 2’s other desktop; the former capture had incorrectly recorded that desktop empty. Parsec was hidden and therefore excluded. No missing-window coverage was certified, and no window contents or titles were read.

@@ -128,3 +128,78 @@ private func eventSnapshot(_ windows: [WindowReference], display: String = "scre
     #expect(TilingReflowScheduling.forced(running: false, applyingSetup: false, busy: true, alreadyQueued: false) == .ignore)
     #expect(TilingReflowScheduling.forced(running: true, applyingSetup: true, busy: true, alreadyQueued: false) == .ignore)
 }
+
+@Test func aPartialReconnectScanCanReflowWithoutLosingTheReturningOrder() {
+    let notes = eventWindow(1), terminal = eventWindow(2), calendar = eventWindow(3)
+    let saved = TilingAssignment(stacks: [[notes], [calendar], [terminal]])
+    var active = saved
+    active.reconcile([notes, terminal], capacity: 3, active: nil, stackOverflow: true)
+    #expect(active.stacks == [[notes], [terminal]])
+    #expect(!Set(saved.windows).isSubset(of: Set(active.windows)))
+
+    active = saved
+    active.reconcile([notes, terminal, calendar], capacity: 3, active: nil, stackOverflow: true)
+    #expect(active.stacks == [[notes], [calendar], [terminal]])
+    #expect(Set(saved.windows).isSubset(of: Set(active.windows)))
+}
+
+private func eventDisplay(_ number: Int, workAreaHeight: CGFloat = 1040) -> DisplayChoice {
+    let x = CGFloat(number - 1) * 1920
+    return DisplayChoice(id: "screen-\(number)", number: number, name: "Display \(number)",
+                         frame: CGRect(x: x, y: 0, width: 1920, height: 1080),
+                         visibleFrame: CGRect(x: x, y: 0, width: 1920, height: workAreaHeight))
+}
+
+@Test func dockingWaitsForTheLastMonitorAndWorkAreaChange() throws {
+    let builtIn = eventDisplay(1), firstExternal = eventDisplay(2), secondExternal = eventDisplay(3)
+    var transition = TilingDisplayTransition(displays: [builtIn])
+    let firstChanged = transition.observe([builtIn, firstExternal], now: 10)
+    #expect(firstChanged)
+    let firstDeadline = try #require(transition.settlesAt)
+
+    let secondChanged = transition.observe([builtIn, firstExternal, secondExternal], now: 10.4)
+    #expect(secondChanged)
+    let secondDeadline = try #require(transition.settlesAt)
+    #expect(secondDeadline > firstDeadline)
+    let finishedAtFirstDeadline = transition.finish(now: firstDeadline)
+    #expect(!finishedAtFirstDeadline)
+
+    let settledDisplays = [builtIn, firstExternal, eventDisplay(3, workAreaHeight: 1010)]
+    let workAreaChanged = transition.observe(settledDisplays, now: 10.9)
+    #expect(workAreaChanged)
+    let finalDeadline = try #require(transition.settlesAt)
+    let duplicateChanged = transition.observe(settledDisplays, now: 11.3)
+    #expect(!duplicateChanged)
+    #expect(transition.settlesAt == finalDeadline)
+    let finishedAtSecondDeadline = transition.finish(now: secondDeadline)
+    #expect(!finishedAtSecondDeadline)
+    let finishedAtFinalDeadline = transition.finish(now: finalDeadline)
+    #expect(finishedAtFinalDeadline)
+    #expect(transition.displays == settledDisplays)
+    let finishedAgain = transition.finish(now: finalDeadline + 1)
+    #expect(!finishedAgain)
+}
+
+@Test func wakeCanSettleAnUnchangedDisplayAndCancelClearsOnlyTheDeadline() throws {
+    let displays = [eventDisplay(1)]
+    var transition = TilingDisplayTransition(displays: displays)
+    let unchanged = transition.observe(displays, now: 20)
+    #expect(!unchanged)
+    #expect(transition.settlesAt == nil)
+    let woke = transition.observe(displays, now: 20, force: true)
+    #expect(woke)
+    let wakeDeadline = try #require(transition.settlesAt)
+    let finishedEarly = transition.finish(now: 20.5)
+    #expect(!finishedEarly)
+
+    transition.cancel()
+    #expect(transition.displays == displays)
+    let finishedAfterCancel = transition.finish(now: wakeDeadline)
+    #expect(!finishedAfterCancel)
+    let changedAfterCancel = transition.observe(displays, now: 21)
+    #expect(!changedAfterCancel)
+    let wokeAgain = transition.observe(displays, now: 21, force: true)
+    #expect(wokeAgain)
+    let finishedSecondWake = transition.finish(now: 22)
+    #expect(finishedSecondWake)
+}
