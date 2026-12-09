@@ -6,7 +6,7 @@ import Observation
 @MainActor @Observable final class AppModel {
     var preferences = Preferences()
     var screenshotPreferences = ScreenshotPreferences(enabled: true)
-    var screenshotMessage = "Region captures go straight to paste. Full-screen captures keep the macOS editor."
+    var screenshotMessage = "Your screenshot shortcuts are ready."
     var screenshotFilePreviewsReady = true
     var canRestoreScreenshotSettings = true
     var active = true
@@ -29,6 +29,9 @@ import Observation
     let tiling = TilingController(arranger: WindowArranger(), monitoring: false)
 
     init() {
+        if let region = screenshotPreferences.bindings.firstIndex(where: { $0.kind == .region }) {
+            screenshotPreferences.bindings[region].output = .clipboardAndFile
+        }
         tiling.preferences.enabled = true
         tiling.running = true
         tiling.status = "Automatic tiling is on. Each display keeps its own layout."

@@ -4,20 +4,27 @@ enum ScreenshotKind: String, Codable, CaseIterable, Identifiable {
     case region, screen
     var id: String { rawValue }
     var title: String { self == .region ? "Region & window" : "Full screen" }
+    var outputs: [ScreenshotOutput] { self == .region ? [.clipboard, .file, .clipboardAndFile] : [.clipboard, .file] }
     func symbolicID(for output: ScreenshotOutput) -> UInt32 {
         switch (self, output) {
-        case (.screen, .file): 28
+        case (.screen, .file), (.screen, .clipboardAndFile): 28
         case (.screen, .clipboard): 29
-        case (.region, .file): 30
+        case (.region, .file), (.region, .clipboardAndFile): 30
         case (.region, .clipboard): 31
         }
     }
 }
 
 enum ScreenshotOutput: String, Codable, CaseIterable, Identifiable {
-    case clipboard, file
+    case clipboard, file, clipboardAndFile
     var id: String { rawValue }
-    var title: String { self == .clipboard ? "Clipboard only" : "File + thumbnail" }
+    var title: String {
+        switch self {
+        case .clipboard: "Clipboard only"
+        case .file: "File + thumbnail"
+        case .clipboardAndFile: "Clipboard + file + thumbnail"
+        }
+    }
 }
 
 enum ScreenshotModifiers: String, Codable, CaseIterable, Identifiable {
@@ -62,6 +69,7 @@ struct ScreenshotPreferences: Codable, Equatable {
     static let key = "Screenshots.v1"
     var problem: String? {
         guard bindings.count == 2, Set(bindings.map(\.kind)) == Set(ScreenshotKind.allCases) else { return "Choose one shortcut for each capture type." }
+        guard bindings.allSatisfy({ $0.kind.outputs.contains($0.output) }) else { return "Choose a supported destination for each capture type." }
         guard bindings.allSatisfy({ $0.shortcut.isValid }) else { return "⌘⇧5 stays available for the macOS screenshot and recording toolbar. Choose another shortcut." }
         guard bindings[0].shortcut != bindings[1].shortcut else { return "Each capture type needs a different shortcut." }
         return nil

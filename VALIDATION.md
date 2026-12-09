@@ -1,5 +1,12 @@
 # DeskWisp validation
 
+## 0.7.3 — screenshot destinations and display selection, 9 December 2026
+
+- Region & window offers **Clipboard + file + thumbnail**. One native region/window selection produces the saved file. Apple’s script host copies that file as a pasteable image, and Quick Look renders the DeskWisp thumbnail from its URL. Clicking the thumbnail opens the saved image in Preview.
+- On macOS 27.2, Apple’s screenshot utility captured a test window by its CG ID. The production file and clipboard handoff passed for PNG, JPEG, PDF and HDR HEIC using a private test pasteboard. Dimensions and sampled colors matched the fixture. A separate panel check verified placement on an external display, preserved keyboard focus, timed and explicit dismissal, and preview release. The four ordinary/compact, light/dark settings renders were inspected.
+- Full-screen display selection resolved test points on the laptop and both connected external monitors to three distinct native capture targets. The 152 passing local tests include display ordering and disconnection, isolated image paste after the helper exits, file collisions, cancellation cleanup and preservation of a newer clipboard copy. The optimized candidate passed the non-posting self-test and strict signature verification.
+- Installed the verified 0.7.3 build 18, reopened it and selected the combined destination for ⌘⇧4. Full screen remains ⌘⇧3 with File + thumbnail. Executable SHA-256 `51ef81cfb70aeb2427a267225553e76858ade94f2450c7de35e4fb8ad3a69582`. After the owner refreshed its Device Control grant, restarted the unchanged GUI and started tools. The Screenshots page reported Active with both configured destinations. Physical shortcut captures on the two external displays and the interactive region/window gesture on this build await owner verification.
+
 ## 0.7.2 — preserve managed tiles on reconnect, 12 November 2026
 
 - In the reported failure, Terminal retained its exact admission. The same Notes and Calendar windows had lost theirs, so Terminal filled display 2's Desktop 1. Opening Default - Docked restored all three. The triggering system event was not recorded.

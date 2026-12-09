@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.7.2, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.7.3, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -72,16 +72,20 @@ Spaces switch on the display under your pointer. This is separate from the expli
 
 The proven Space gesture backend is unchanged. It uses private macOS interfaces and may require maintenance after system updates.
 
-## Screenshots: copy a region, edit a full screen
+## Screenshots
 
 Open **Screenshots** and choose **Use recommended setup**, then start tools:
 
 - **⌘⇧4 — Region & window → Clipboard only.** Select a region, then paste with ⌘V. No screenshot file or floating thumbnail. Press Space after the shortcut to choose a window; Escape cancels.
-- **⌘⇧3 — Full screen → File + thumbnail.** Click the floating thumbnail to mark up the capture, or let macOS save it to your existing screenshot folder. On multiple monitors this uses macOS's normal full-screen capture behavior.
+- **⌘⇧3 — Full screen → File + thumbnail.** Place the pointer on the monitor you want to capture, then press the shortcut. Click the floating thumbnail to mark up that display’s capture, or let macOS save it to your screenshot folder. Choosing **Clipboard only** also follows the pointer.
+
+Choose **Region & window → Clipboard + file + thumbnail** to copy and save the same selection automatically. When the DeskWisp thumbnail appears, you can paste the image or click the thumbnail to open the saved file in Preview. Closing the thumbnail keeps both outputs. Edits in Preview apply to the file.
+
+For Apple’s editable thumbnail, choose **File + thumbnail**. To copy and save manually, click that thumbnail, finish editing, deselect any text or annotations, press **⌘C**, then click **Done**.
 
 Each row has an independent destination and shortcut. Choose a number key (0–9) with ⇧⌘, ⌥⌘, or ⌃⌥. Duplicate shortcuts are rejected, and ⌘⇧5 is reserved for Apple's screenshot/recording toolbar. Choose combinations that are not used by your other apps. Extra modifiers are left unchanged. Window capture shares the region shortcut and destination.
 
-Enabling this module saves the existing native destination and thumbnail preferences, then sets macOS to file captures with thumbnails. DeskWisp routes only your configured shortcuts to the native file or clipboard action; it does not capture, retain, inspect, or upload image data. The system's screenshot shortcuts must remain enabled. No additional Screen Recording permission is requested by DeskWisp.
+Enabling this module backs up the native destination and thumbnail preferences, then enables file capture with thumbnails. Keep the system’s screenshot shortcuts enabled. macOS handles the image and clipboard. The combined region destination and full-screen capture on a multi-monitor desk use Apple’s screenshot utility. macOS may ask you to allow DeskWisp in **Privacy & Security → Screen & System Audio Recording**. Saving to a protected folder may also require folder access.
 
 Turning **Manage screenshot shortcuts** off, pausing tools, or quitting removes the shortcut overrides; macOS file captures and thumbnails remain available. **Use macOS defaults** turns overrides off and restores file/thumbnail behavior, keeping your existing save folder and native keyboard bindings. **Restore settings from before DeskWisp** instead restores the exact destination and thumbnail values saved when you first enabled this module—including clipboard-only settings—and turns overrides off. This backup survives app restarts and includes macOS 27's separate still-image destination. The screen-recording destination and other native capture preferences are unchanged.
 

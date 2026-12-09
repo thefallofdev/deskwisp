@@ -308,12 +308,12 @@ struct ScreenshotSettings: View {
             }
             ForEach(model.screenshotPreferences.bindings) { binding in
                 Card {
-                    SettingRow(title: binding.kind.title, note: binding.output == .clipboard ? "Ready to paste. No file or floating thumbnail." : "Click the thumbnail to edit, or let it save to your screenshot folder.") {
+                    SettingRow(title: binding.kind.title, note: captureNote(for: binding)) {
                         Picker("\(binding.kind.title) destination", selection: Binding(get: { binding.output }, set: {
                             var updated = binding; updated.output = $0; model.editScreenshotBinding(updated)
                         })) {
-                            ForEach(ScreenshotOutput.allCases) { Text($0.title).tag($0) }
-                        }.labelsHidden().frame(width: 172)
+                            ForEach(binding.kind.outputs) { Text($0.title).tag($0) }
+                        }.labelsHidden().frame(width: binding.kind == .region ? 218 : 172)
                     }
                     Divider().padding(.horizontal, 18)
                     HStack(spacing: 8) {
@@ -334,7 +334,7 @@ struct ScreenshotSettings: View {
             }
             Label("To capture a window, use the region shortcut, then press Space. Escape cancels.", systemImage: "macwindow")
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if model.screenshotPreferences.enabled && !model.screenshotFilePreviewsReady {
+            if model.screenshotPreferences.enabled && model.screenshotPreferences.bindings.contains(where: { $0.output == .file }) && !model.screenshotFilePreviewsReady {
                 Card {
                     SettingRow(title: "macOS screenshot settings changed", note: "File captures need files and thumbnails enabled. Clipboard captures still go straight to paste.") {
                         Button("Repair file previews") { model.setScreenshotControls(true) }.buttonStyle(QuietButtonStyle())
@@ -348,12 +348,23 @@ struct ScreenshotSettings: View {
             Text(model.screenshotMessage).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Screenshot status: \(model.screenshotMessage)")
             Divider()
-            Text("Enabling sets macOS to file captures with thumbnails; DeskWisp sends your clipboard shortcuts directly to paste. Your save folder stays unchanged. Pause or Quit uses the macOS behavior. ⌘⇧5 remains available.")
+            Text("Files go to your screenshot folder. Pause or quit DeskWisp to use the macOS shortcuts. ⌘⇧5 opens the screenshot toolbar.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button("Restore settings from before DeskWisp") { model.restoreScreenshotSettings() }
                 .buttonStyle(.plain).foregroundStyle(Design.accent).font(.system(size: 12))
                 .disabled(!model.canRestoreScreenshotSettings)
             if !model.active { Text("Start tools to use these screenshot shortcuts.").font(.system(size: 12, weight: .medium)) }
+        }
+    }
+
+    private func captureNote(for binding: ScreenshotBinding) -> String {
+        switch (binding.kind, binding.output) {
+        case (.region, .clipboard): "Ready to paste. No file or floating thumbnail."
+        case (.region, .file): "To copy and save, click the thumbnail, press ⌘C, then click Done."
+        case (.region, .clipboardAndFile): "Copies and saves the image. Click the DeskWisp thumbnail to edit the file in Preview."
+        case (.screen, .clipboard): "Copies the display under your pointer."
+        case (.screen, .file): "Captures the display under your pointer. Click the thumbnail to edit."
+        case (.screen, .clipboardAndFile): "Choose a destination for full-screen captures."
         }
     }
 }

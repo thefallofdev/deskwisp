@@ -96,7 +96,7 @@ import Observation
             }
             guard ScreenshotSystem.prepareFilePreviews() else { screenshotMessage = "Couldn’t update macOS screenshot settings. Your shortcut overrides are still off."; return }
             screenshotPreferences.enabled = true
-            screenshotMessage = "Ready: clipboard captures skip files and thumbnails. File captures keep the macOS editor."
+            screenshotMessage = "Your screenshot shortcuts are ready."
         } else {
             screenshotPreferences.enabled = false
             screenshotMessage = "Shortcut overrides are off. macOS file captures and thumbnails remain available."

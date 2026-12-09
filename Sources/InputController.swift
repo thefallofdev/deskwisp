@@ -4,7 +4,14 @@ import QuartzCore
 
 @MainActor final class InputController: NSObject {
     var preferences = Preferences()
-    var screenshotPreferences = ScreenshotPreferences()
+    var screenshotPreferences = ScreenshotPreferences() {
+        didSet {
+            if screenshotPreferences != oldValue {
+                combinedCapture.cancel()
+                cancelPendingDisplayCapture()
+            }
+        }
+    }
     var screenshotFilePreviewsReady = false
     var onScreenshot: ((String) -> Void)?
     let spaces = SpaceSwitcher()
@@ -15,6 +22,10 @@ import QuartzCore
     private var capturedButtons: Set<Int64> = []
     private var capturedKeys: Set<Int64> = []
     private var screenshotKeys: Set<Int64> = []
+    private let combinedCapture = CombinedScreenshotCapture()
+    private var latestDisplayCapture: UUID?
+    private var pendingDisplayCapture: Task<Void, Never>?
+    private var clipboardCapture: Process?
     private var scroll = ScrollIntegrator()
     private var scrollLink: CADisplayLink?
     private var scrollFallback: Timer?
@@ -51,11 +62,13 @@ import QuartzCore
 
     func stop() {
         cancelScroll()
+        combinedCapture.cancel()
         spaces.stop()
         if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         tap = nil; source = nil; active = false
         capturedButtons.removeAll(); capturedKeys.removeAll(); screenshotKeys.removeAll()
+        cancelPendingDisplayCapture()
     }
 
     func update(_ value: Preferences) { cancelScroll(); preferences = value }
@@ -82,19 +95,8 @@ import QuartzCore
         if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .keyDown { cancelScroll() }
         if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
            let binding = screenshotPreferences.binding(code: keyCode, flags: event.flags) {
-            guard binding.output == .clipboard || screenshotFilePreviewsReady else {
-                onScreenshot?("macOS screenshot settings changed. Choose Repair file previews in Screenshots.")
-                return pass
-            }
-            let identifier = binding.kind.symbolicID(for: binding.output)
-            // Respect disabled system shortcuts; never claim a capture that was not dispatched.
-            let systemKeys = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, "com.apple.symbolichotkeys" as CFString) as? [String: [String: Any]]
-            guard systemKeys?[String(identifier)]?["enabled"] as? Bool != false, postSymbolic(identifier) else {
-                onScreenshot?("Enable macOS screenshot shortcuts in Keyboard → Keyboard Shortcuts → Screenshots.")
-                return pass
-            }
+            guard requestScreenshot(binding, at: event.location) else { return pass }
             screenshotKeys.insert(keyCode)
-            onScreenshot?(binding.kind == .region ? "Select a region, or press Space to choose a window. Escape cancels." : "Full-screen capture requested with \(binding.output.title.lowercased()).")
             return nil
         }
         if type == .otherMouseDown, preferences.mouseEnabled {
@@ -108,6 +110,68 @@ import QuartzCore
             capturedKeys.insert(event.getIntegerValueField(.keyboardEventKeycode)); return nil
         }
         return pass
+    }
+
+    private func cancelPendingDisplayCapture() {
+        pendingDisplayCapture?.cancel()
+        pendingDisplayCapture = nil
+        latestDisplayCapture = nil
+    }
+
+    private func requestScreenshot(_ binding: ScreenshotBinding, at eventLocation: CGPoint) -> Bool {
+        combinedCapture.dismissThumbnail()
+        if combinedCapture.isCapturing {
+            onScreenshot?("Finish the current screenshot or press Escape.")
+            return true
+        }
+        if binding.output != .file, clipboardCapture?.isRunning == true {
+            onScreenshot?("Finishing the previous clipboard capture. Try the shortcut again in a moment.")
+            return true
+        }
+        if clipboardCapture?.isRunning != true { clipboardCapture = nil }
+        cancelPendingDisplayCapture()
+        guard binding.output != .file || screenshotFilePreviewsReady else {
+            onScreenshot?("macOS screenshot settings changed. Choose Repair file previews in Screenshots.")
+            return binding.kind == .screen // Passing this key through could capture the wrong display.
+        }
+        let identifier = binding.kind.symbolicID(for: binding.output)
+        let systemKeys = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, "com.apple.symbolichotkeys" as CFString) as? [String: [String: Any]]
+        guard systemKeys?[String(identifier)]?["enabled"] as? Bool != false else {
+            onScreenshot?("Enable macOS screenshot shortcuts in Keyboard → Keyboard Shortcuts → Screenshots.")
+            return false
+        }
+        if binding.kind == .region, binding.output == .clipboardAndFile {
+            combinedCapture.start(at: eventLocation) { [weak self] message in
+                self?.onScreenshot?(message)
+            }
+            return true
+        }
+        if binding.kind == .screen {
+            let displays = ScreenshotDisplay.active()
+            guard let point = CGEvent(source: nil)?.location,
+                  let display = ScreenshotDisplay.at(point, in: displays) else {
+                onScreenshot?("Couldn’t identify the display under the pointer. Try the shortcut again.")
+                return true
+            }
+            if displays.count > 1 {
+                let requestID = UUID()
+                latestDisplayCapture = requestID
+                onScreenshot?("Capture requested on the display under the pointer.")
+                pendingDisplayCapture = ScreenshotSystem.capture(display, output: binding.output, onClipboardLaunch: { [weak self] child in
+                    self?.clipboardCapture = child
+                }) { [weak self] message in
+                    guard let self, self.latestDisplayCapture == requestID else { return }
+                    self.onScreenshot?(message)
+                }
+                return true
+            }
+        }
+        guard postSymbolic(identifier) else {
+            onScreenshot?("Enable macOS screenshot shortcuts in Keyboard → Keyboard Shortcuts → Screenshots.")
+            return false
+        }
+        onScreenshot?(binding.kind == .region ? "Select a region, or press Space to choose a window. Escape cancels." : "Full-screen capture requested with \(binding.output.title.lowercased()).")
+        return true
     }
 
     @discardableResult func perform(_ action: MouseAction) -> Bool {

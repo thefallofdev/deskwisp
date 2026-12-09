@@ -29,6 +29,7 @@ import SwiftUI
             (.scrolling, "03-scrolling", nil),
             (.spaces, "04-instant-spaces", nil),
             (.screenshots, "05-screenshots", nil),
+            (.screenshots, "05-screenshots-compact", nil),
             (.layouts, "06-window-setups", .setups),
             (.layouts, "09-tiling-menu", nil),
             (.layouts, "10-layout-shortcuts", nil),
@@ -49,9 +50,8 @@ import SwiftUI
             for (page, name, layoutMode) in pages {
                 if let filter = ProcessInfo.processInfo.environment["DESKWISP_SHOWCASE_FILTER"], !name.contains(filter) { continue }
                 let height: CGFloat = switch page {
-                case .layouts: name.hasSuffix("compact") ? 750 : 870
+                case .layouts, .screenshots: name.hasSuffix("compact") ? 750 : 870
                 case .scrolling: 980
-                case .screenshots: 1000
                 default: 760
                 }
                 let model = AppModel()
