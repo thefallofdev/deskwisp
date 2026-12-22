@@ -4,12 +4,15 @@
 #   zsh -c "$(gh api repos/thefallofdev/deskwisp/contents/install.sh -H 'Accept: application/vnd.github.raw')"
 #
 # Needs the GitHub CLI, signed in to an account that can read the repository.
-# Settings are kept. DESKWISP_INSTALL_DIR installs elsewhere without quitting,
+# Settings are kept. An account that cannot write to /Applications gets the app
+# in its own Applications folder. DESKWISP_INSTALL_DIR installs elsewhere without quitting,
 # opening or changing permissions for the copy in use.
 set -euo pipefail
 
 repo="thefallofdev/deskwisp"
 bundle="local.andrew.deskwisp"
+shared="/Applications"
+personal="$HOME/Applications"
 
 fail() { print -u2 -- "DeskWisp was not installed. $1"; exit 1; }
 requirement() { /usr/bin/codesign -d -r- "$1" 2>/dev/null | sed -n 's/^designated => //p'; }
@@ -22,7 +25,13 @@ install_deskwisp() {
     gh auth status --hostname github.com >/dev/null 2>&1 || fail "Sign in to GitHub first: gh auth login"
 
     local trial="${DESKWISP_INSTALL_DIR:-}"
-    local folder="${trial:-/Applications}"
+    local folder="${trial:-$shared}"
+    # Updates stay where the app already is, so macOS keeps its permission.
+    if [[ -z "$trial" ]] && [[ ! -w "$shared" || ( -d "$personal/DeskWisp.app" && ! -d "$shared/DeskWisp.app" ) ]]; then
+        folder="$personal"
+        mkdir -p "$folder" || fail "This account cannot create $folder."
+        [[ -d "$shared/DeskWisp.app" ]] && print "Another copy is in $shared. Use the one in $folder; an administrator can remove the other."
+    fi
     [[ -d "$folder" && -w "$folder" ]] || fail "This account cannot write to $folder."
     local target="$folder/DeskWisp.app" staged="$folder/.DeskWisp-new.app" previous="$folder/.DeskWisp-previous.app"
 

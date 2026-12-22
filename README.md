@@ -19,7 +19,7 @@ Install or update on any Apple silicon Mac with macOS 27:
 zsh -c "$(gh api repos/thefallofdev/deskwisp/contents/install.sh -H 'Accept: application/vnd.github.raw')"
 ```
 
-The repository is private, so the Mac needs the GitHub CLI once: `brew install gh && gh auth login`. The command installs the newest release in Applications, checks its checksum and signature, keeps your settings and opens it. `Tools/release.sh` publishes a new release from the merged `main` commit.
+The repository is private, so the Mac needs the GitHub CLI once: `brew install gh && gh auth login`. The command installs the newest release in Applications (or your own `~/Applications` when the account is not an administrator), checks its checksum and signature, keeps your settings and opens it. `Tools/release.sh` publishes a new release from the merged `main` commit.
 
 To build from source instead, run `./build.sh`, then open **DeskWisp.app** from this checkout; Spotlight may also list older builds and backups. On first launch it opens System Settings → Privacy & Security → **Device Control and Data Access** and shows you how to drag it into the list; it then restarts and turns its tools on. Turn off Mac Mouse Fix and quit SpaceSnap / SpaceSnap Next, then click **Start tools**. DeskWisp checks for competing controllers before starting. Closing the window keeps the tools in the menu bar; Pause or Quit restores ordinary input.
 
