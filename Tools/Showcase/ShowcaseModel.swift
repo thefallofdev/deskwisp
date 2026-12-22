@@ -34,8 +34,8 @@ import Observation
         tiling.windowChoices = [
             TiledWindowChoice(id: WindowReference(id: 1, pid: 1), name: "Terminal", path: "/System/Applications/Utilities/Terminal.app", displayID: "demo-external", tile: 0, stackCount: 1, isFloating: false),
             TiledWindowChoice(id: WindowReference(id: 2, pid: 2), name: "Calendar", path: "/System/Applications/Calendar.app", displayID: "demo-external", tile: 1, stackCount: 1, isFloating: false),
-            TiledWindowChoice(id: WindowReference(id: 5, pid: 5), name: "Safari", path: "/Applications/Safari.app", displayID: "demo-built-in", tile: 0, stackCount: 2, isFloating: false),
-            TiledWindowChoice(id: WindowReference(id: 6, pid: 6), name: "Safari", path: "/Applications/Safari.app", displayID: "demo-built-in", tile: 0, stackCount: 2, isFloating: false),
+            TiledWindowChoice(id: WindowReference(id: 5, pid: 5), name: "Safari", path: "/System/Cryptexes/App/System/Applications/Safari.app", displayID: "demo-built-in", tile: 0, stackCount: 2, isFloating: false),
+            TiledWindowChoice(id: WindowReference(id: 6, pid: 6), name: "Safari", path: "/System/Cryptexes/App/System/Applications/Safari.app", displayID: "demo-built-in", tile: 0, stackCount: 2, isFloating: false),
             TiledWindowChoice(id: WindowReference(id: 7, pid: 7), name: "Music", path: "/System/Applications/Music.app", displayID: "demo-built-in", tile: 1, stackCount: 1, isFloating: false),
             TiledWindowChoice(id: WindowReference(id: 3, pid: 3), name: "Notes", path: "/System/Applications/Notes.app", displayID: "demo-external", tile: 2, stackCount: 1, isFloating: false)
         ]
@@ -50,7 +50,7 @@ import Observation
     }
     /// Two desktops per display, laid out by the shipping tiling geometry.
     private func remember(at date: Date) {
-        let apps = ["Safari", "Notes", "Calendar", "Mail", "Messages", "Music", "Reminders", "Maps"].map { $0 == "Safari" ? "/Applications/Safari.app" : "/System/Applications/\($0).app" }
+        let apps = ["Safari", "Notes", "Calendar", "Mail", "Messages", "Music", "Reminders", "Maps"].map { $0 == "Safari" ? "/System/Cryptexes/App/System/Applications/Safari.app" : "/System/Applications/\($0).app" }
         let layouts: [(TilingLayout, Int)] = [(.columns, 2), (.grid, 1), (.side, 3), (.columns, 2), (.rows, 3), (.grid, 1)]
         var next = 0
         var displays = tiling.deskDisplays

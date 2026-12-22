@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds the current main commit and publishes it as a private GitHub release.
+# Builds the current main commit and publishes it as a GitHub release.
 # install.sh always installs the newest one.
 set -euo pipefail
 cd "${0:A:h:h}"

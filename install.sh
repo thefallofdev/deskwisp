@@ -1,15 +1,15 @@
 #!/bin/zsh
-# Installs or updates DeskWisp from the latest release of this private repository:
+# Installs or updates DeskWisp from its latest release:
 #
-#   zsh -c "$(gh api repos/thefallofdev/deskwisp/contents/install.sh -H 'Accept: application/vnd.github.raw')"
+#   curl -fsSL https://raw.githubusercontent.com/thefallofdev/deskwisp/main/install.sh | zsh
 #
-# Needs the GitHub CLI, signed in to an account that can read the repository.
 # Settings are kept. An account that cannot write to /Applications gets the app
 # in its own Applications folder. DESKWISP_INSTALL_DIR installs elsewhere without quitting,
 # opening or changing permissions for the copy in use.
 set -euo pipefail
 
 repo="thefallofdev/deskwisp"
+releases="https://github.com/$repo/releases/latest/download"
 bundle="local.andrew.deskwisp"
 shared="/Applications"
 personal="$HOME/Applications"
@@ -18,11 +18,19 @@ fail() { print -u2 -- "DeskWisp was not installed. $1"; exit 1; }
 requirement() { /usr/bin/codesign -d -r- "$1" 2>/dev/null | sed -n 's/^designated => //p'; }
 adhoc() { /usr/bin/codesign -dv "$1" 2>&1 | grep -q '^Signature=adhoc'; }
 
+# While the repository is private, a signed-in GitHub CLI is used instead.
+download() {
+    local file
+    for file in DeskWisp.zip DeskWisp.zip.sha256; do
+        curl -fsSL --retry 2 -o "$work/$file" "$releases/$file" 2>/dev/null && continue
+        command -v gh >/dev/null && gh release download --repo "$repo" --pattern 'DeskWisp.zip*' --dir "$work" --clobber 2>/dev/null
+        return
+    done
+}
+
 install_deskwisp() {
     [[ "$(uname -m)" == "arm64" ]] || fail "It needs a Mac with Apple silicon."
     (( $(sw_vers -productVersion | cut -d. -f1) >= 27 )) || fail "It needs macOS 27."
-    command -v gh >/dev/null || fail "Install the GitHub CLI first: brew install gh && gh auth login"
-    gh auth status --hostname github.com >/dev/null 2>&1 || fail "Sign in to GitHub first: gh auth login"
 
     local trial="${DESKWISP_INSTALL_DIR:-}"
     local folder="${trial:-$shared}"
@@ -38,7 +46,7 @@ install_deskwisp() {
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
     print "Downloading DeskWisp…"
-    gh release download --repo "$repo" --pattern 'DeskWisp.zip*' --dir "$work" || fail "The download did not finish."
+    download || fail "The download did not finish. Check your connection and try again."
     (cd "$work" && shasum -a 256 --check --status DeskWisp.zip.sha256) || fail "The download is damaged."
     /usr/bin/ditto -x -k "$work/DeskWisp.zip" "$work/new"
     /usr/bin/codesign --verify --deep --strict -R="identifier \"$bundle\" and anchor apple generic" "$work/new/DeskWisp.app" 2>/dev/null \

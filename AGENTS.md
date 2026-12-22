@@ -29,6 +29,7 @@ The project owner explicitly authorized routine GitHub work on 16 September 2026
 - DeskWisp 0.6.2’s popup fixes are user-verified on 4 November 2026: the menu-bar panel opens fully on the affected monitor, Chrome’s profile menu stays open with automatic tiling active, and wheel scrolling / Command + Mouse 4/5 remain immediate. The final unchanged build also passed a live temporary Chrome window-open/close reflow check, 80 local tests and hosted app/core/showcase checks. See `VALIDATION.md` for exact scope and executable hash.
 - DeskWisp 0.7.1 build 16 was live-verified on 10 November 2026 after its existing grant refresh and unchanged restart: guided capture completed all six normal desktops on three monitors, including Royal TSX previously missed offscreen. The owner confirmed Command + Mouse 4/5 and wheel scrolling remain immediate. Extra Safari and same-app Chrome windows stayed floating; independent before/open/after CG checks showed all six original window identities and frames unchanged. Keep this installed binary unchanged for documentation/GitHub work. Hidden Parsec was excluded pending an owner preference; exact Setup restoration/docking remain unverified. See `VALIDATION.md` for exact scope and hash.
 - Keep this validation history accurate. Automated geometry tests do not replace physical scrolling, input responsiveness, or live window checks when those behaviours change.
+- DeskWisp 0.11.0 build 23: on 22 December 2026 the owner reported “as for testing, everything works great” after being asked to try a real dock and undock. They did not list individual checks. Keep this installed build unchanged for documentation and GitHub work.
 
 ## Product rules
 
@@ -57,6 +58,10 @@ The project owner explicitly authorized routine GitHub work on 16 September 2026
 - Match the exact window first. A stand-in from the same app is allowed only on the first look, only when the remembered window no longer exists, and never one that belongs elsewhere on the desk. Accept a changed desktop identity only when exactly one saved and one live desktop on that display are left over; never use ordinals or numeric Space IDs. Window IDs are valid only within the same login session.
 - Desks and tiling are the only window-layout workflows. Setups from before 0.11 are read once to become desks; keep their old data and do not write it. Older saved layouts stay retired. `Tools/simulate-desks.sh` runs the real controller through docking, undocking, sleep and interruptions on a pretend Mac; run it after changing the controller or desks. It does not replace a physical dock test.
 
+## README
+
+The README is a public showcase: short, in plain words, pictures first. Detailed behaviour belongs in `docs/GUIDE.md`. `Tools/make-hero.sh` redraws the top picture after `Tools/capture-showcase.sh`.
+
 ## Design skills
 
 All 13 public skills from https://github.com/emilkowalski/skills are in `.agents/skills`, together with their reference files. Read the relevant skill before applying it:
@@ -73,7 +78,7 @@ The native interpretation is documented in `Design/DESIGN-SYSTEM.md`. Imported s
 
 - `./build.sh` compiles and ad hoc signs `DeskWisp.app`; its self-test creates gesture data but posts no input.
 - `./test.sh` runs Swift Testing for exact modifier matching, scroll conservation/cancellation, layout geometry and saved settings. It supplies missing testing paths for macOS 27 beta Command Line Tools.
-- `Tools/release.sh` builds the merged `main` commit, requires a stable signing identity and publishes a private GitHub release. `install.sh` installs the newest one on the owner's other Macs. Keep app bundles in releases, never in Git, and never print or commit the signing identity.
+- `Tools/release.sh` builds the merged `main` commit, requires a stable signing identity and publishes a GitHub release. `install.sh` installs the newest one with `curl`, or through a signed-in GitHub CLI while the repository is private. Keep app bundles in releases, never in Git, and never print or commit the signing identity.
 - Test outputs belong in the ignored project-local `.build/` directory. GitHub Actions runs core tests and type-checks the complete native app; live macOS 27 checks remain separate.
 - Inspect the actual native UI in both ordinary and compact layout states after UI changes.
 - Live mouse, scroll and window tests need the GUI app's Device Control permission. A shell-launched permission check is not a reliable indication of the GUI app's grant.

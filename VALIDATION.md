@@ -7,6 +7,8 @@
 - `Tools/simulate-desks.sh` passes all 11 scenarios. It runs the shipping controller on a pretend Mac with three displays, five desktops and ten windows: floating and tiled desks, clicks during a restore, stopping it, windows left on the wrong display, apps that refuse, restarted apps, Undo, Pause, displays that arrive one by one, sleep, and windows macOS moves again.
 - Every page and panel state was inspected as native exports.
 - **Not live-tested:** a real dock and undock, with real apps and the way macOS returns desktops to a display. Dragging a window during a restore and opening missing apps are covered by unit tests only.
+- Update, 22 December 2026: asked to try a real dock and undock, the owner reported “as for testing, everything works great.” Individual checks were not listed.
+- Installer, 22 December 2026: now downloads with `curl` and no GitHub login. Checked in temporary folders: a plain `curl` install from a local copy of the release, the GitHub CLI fallback, no connection, and a damaged download. The public download address can only be checked once the repository is public.
 
 ## 0.10.0 (build 22): new interface
 
