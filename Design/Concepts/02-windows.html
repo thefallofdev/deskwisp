@@ -1,0 +1,6 @@
+<!doctype html><meta charset=utf-8><title>Windows</title><link rel=stylesheet href=ui.css><script src=ui.js></script><script>const render=()=>`<div class="stage" style="width:1028px">${win('Windows','<span class="muted">Automatic tiling</span>'+sw(1),`
+<div class="map" style="height:188px;border:1px solid var(--edge)"><div style="position:absolute;left:64px;top:10px;transform:scale(1.36);transform-origin:0 0">${deskMap()}</div></div>
+<div class="row" style="margin:16px 2px 8px"><b>Studio Display</b><span class="muted">Desktop 1</span></div>
+<div class="grp">${set('Layout','',layouts('side'))}${set('Windows','',seg([1,2,3,4],3))}${set('Main window','',seg(['Half','60%','Two-thirds'],'60%'))}${set('Spacing','','<small class="num">8 pt</small>'+slider(25))}</div>
+<div class="lab">All displays</div><div class="grp">${set('New windows','',sel('Join the layout'))}${set('Floating apps','','<small>None</small><span class="muted">'+ic('right',14,2)+'</span>')}</div>`)}</div>
+`</script>

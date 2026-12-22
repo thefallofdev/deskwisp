@@ -1,0 +1,7 @@
+<!doctype html><meta charset=utf-8><title>General</title><link rel=stylesheet href=ui.css><script src=ui.js></script><script>const render=()=>`<div class="stage" style="width:1028px">${win('General','',`
+<div class="lab">Startup</div><div class="grp">${set('Start at login','Quiet in the menu bar, tools on. No window opens.',sw(1))}${set('Resume tiling','If it was on when you quit.',sw(1))}</div>
+<div class="lab">Health</div><div class="grp">${set('Device Control','','<span class="green row" style="gap:6px">'+ic('check',14,2.2)+'Allowed</span>')}${set('Mouse input','Resumes by itself if macOS interrupts it.','<span class="green row" style="gap:6px">'+ic('check',14,2.2)+'Working</span>')}${set('Instant Spaces','macOS 27.0','<div class="btn" style="height:28px">Test</div>')}${set('Other mouse apps','','<span class="muted">None running</span>')}</div>
+<div class="lab">Keyboard</div><div class="grp">${set('Shortcuts','','<small>13 on</small><span class="muted">'+ic('right',14,2)+'</span>')}</div>
+<div class="lab">Settings file</div><div class="grp">${set('Back up or move to another Mac','','<div class="btn" style="height:28px">Export</div><div class="btn" style="height:28px">Import</div>')}</div>
+<div class="note" style="margin-top:16px">DeskWisp 1.0 · Everything stays on this Mac.</div>`)}</div>
+`</script>
