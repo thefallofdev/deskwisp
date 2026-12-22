@@ -33,9 +33,7 @@ private func admissionCandidate(_ id: UInt32 = 10, pid: Int32 = 100,
 }
 
 @Test func sameOpenWindowsSurviveDeskWispRestartWithoutAdmittingLaterWindows() {
-    let name = "DeskWispAdmissionTests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let firstDesktop = admissionCandidate(), otherDesktop = admissionCandidate(20)
     var ledger = TilingAdmission(sessionToken: "boot-A/login-A")
     ledger.accept(firstDesktop); ledger.accept(otherDesktop)
@@ -51,9 +49,7 @@ private func admissionCandidate(_ id: UInt32 = 10, pid: Int32 = 100,
 }
 
 @Test func missingProcessOrSessionIdentityAllowsOnlyExplicitRuntimeAdmission() {
-    let name = "DeskWispAdmissionTests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let noLaunchDate = admissionCandidate(launch: nil)
     var ledger = TilingAdmission(sessionToken: "login-A")
     ledger.accept(noLaunchDate)
@@ -80,9 +76,7 @@ private func admissionCandidate(_ id: UInt32 = 10, pid: Int32 = 100,
     #expect(!ledger.contains(admissionCandidate(0)))
     #expect(!ledger.contains(admissionCandidate(30, pid: 0)))
     #expect(!ledger.contains(admissionCandidate(40, path: "relative.app")))
-    let name = "DeskWispAdmissionTests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     defaults.set(Data("corrupt".utf8), forKey: TilingAdmission.key)
     #expect(!TilingAdmission.load(from: defaults, sessionToken: "login-A").contains(first))
     defaults.set(Data(#"{"version":2,"sessionToken":"login-A","windows":[]}"#.utf8), forKey: TilingAdmission.key)

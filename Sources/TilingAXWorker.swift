@@ -77,8 +77,8 @@ enum TilingPointerOcclusion {
 
 enum TilingReflowScheduling: Equatable {
     case ignore, afterCurrentPass, dispatch
-    static func forced(running: Bool, applyingSetup: Bool, busy: Bool, alreadyQueued: Bool) -> Self {
-        guard running, !applyingSetup else { return .ignore }
+    static func forced(running: Bool, busy: Bool, alreadyQueued: Bool) -> Self {
+        guard running else { return .ignore }
         if busy { return .afterCurrentPass }
         return alreadyQueued ? .ignore : .dispatch
     }
@@ -105,8 +105,8 @@ struct TilingReflowRequests {
 // finish once the button is up. Otherwise the desk stays partly arranged.
 struct TilingPointerInterruption {
     private var pending = false
-    mutating func pressed(running: Bool, applyingSetup: Bool, busy: Bool, queued: Bool) {
-        if running && !applyingSetup && (busy || queued) { pending = true }
+    mutating func pressed(running: Bool, busy: Bool, queued: Bool) {
+        if running && (busy || queued) { pending = true }
     }
     mutating func released() -> Bool { defer { pending = false }; return pending }
 }
@@ -406,11 +406,6 @@ final class TilingAXWorker: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "local.deskwisp.tiling-accessibility", qos: .userInitiated)
     private let pointerQueue = DispatchQueue(label: "local.deskwisp.pointer-hit-test", qos: .userInitiated)
-    func prepareForManualLayout() async {
-        await withCheckedContinuation { continuation in
-            queue.async { _ = self.mutations.beginMutation(); continuation.resume() }
-        }
-    }
     private var mutations = TilingMutationPolicy()
 
     func scan(applications: [ApplicationSnapshot], primaryTop: CGFloat, screens: [CGRect], verifyingVisibleWorkspace: Bool = false) async -> ScanResult {
@@ -1045,7 +1040,6 @@ final class TilingAXWorker: @unchecked Sendable {
 }
 
 extension WindowArranger {
-    func prepareForManualLayout() async { await tilingWorker.prepareForManualLayout() }
     func scanForTiling() async -> [Window] {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let apps = NSWorkspace.shared.runningApplications.compactMap { app -> TilingAXWorker.ApplicationSnapshot? in

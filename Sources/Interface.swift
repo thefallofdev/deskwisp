@@ -6,9 +6,9 @@ import AppKit
 typealias ViewState<Value> = SwiftUI.State<Value>
 
 enum ToolPage: String, CaseIterable, Identifiable {
-    case windows = "Windows", setups = "Setups", mouse = "Mouse", general = "General"
+    case windows = "Windows", desks = "Desks", mouse = "Mouse", general = "General"
     var id: String { rawValue }
-    var icon: String { switch self { case .windows: "rectangle.split.2x1"; case .setups: "display"; case .mouse: "computermouse"; case .general: "slider.horizontal.3" } }
+    var icon: String { switch self { case .windows: "rectangle.split.2x1"; case .desks: "display"; case .mouse: "computermouse"; case .general: "slider.horizontal.3" } }
 }
 
 struct RootView: View {
@@ -40,7 +40,7 @@ struct RootView: View {
                         if !model.trusted { accessNeeded } else if !model.conflicts.isEmpty { conflict }
                         switch page {
                         case .windows: TilingSettingsView(model: model)
-                        case .setups: TilingSetupsView(controller: model.tiling)
+                        case .desks: TilingDesksView(controller: model.tiling)
                         case .mouse: MouseSettings(model: model)
                         case .general: GeneralSettings(model: model)
                         }

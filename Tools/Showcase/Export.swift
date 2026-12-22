@@ -26,7 +26,8 @@ import SwiftUI
         let pages: [(String, CGSize, (AppModel) -> AnyView)] = [
             ("01-windows", CGSize(width: 940, height: 860), { AnyView(RootView(model: $0, initialPage: .windows)) }),
             ("01-windows-compact", small, { AnyView(RootView(model: $0, initialPage: .windows)) }),
-            ("02-setups", window, { AnyView(RootView(model: $0, initialPage: .setups)) }),
+            ("02-desks", window, { $0.showDockedDesktops(); return AnyView(RootView(model: $0, initialPage: .desks)) }),
+            ("02-desks-compact", small, { $0.showDockedDesktops(); return AnyView(RootView(model: $0, initialPage: .desks)) }),
             ("03-mouse", CGSize(width: 940, height: 860), { AnyView(RootView(model: $0, initialPage: .mouse)) }),
             ("03-mouse-compact", small, { AnyView(RootView(model: $0, initialPage: .mouse)) }),
             ("04-general", window, { AnyView(RootView(model: $0, initialPage: .general)) }),
@@ -35,8 +36,10 @@ import SwiftUI
             ("06-panel-docked", .zero, { $0.showDockedDesktops(); return AnyView(TilingMenuView(model: $0, onOpen: {})) }),
             ("06-panel-access", .zero, { $0.trusted = false; $0.active = false; return AnyView(TilingMenuView(model: $0, onOpen: {})) }),
             ("06-panel-short-screen", .zero, { AnyView(TilingMenuView(model: $0, onOpen: {})) }),
-            ("07-setup-capture", window, { $0.showDockedDesktops(capturing: true); return AnyView(RootView(model: $0, initialPage: .setups)) }),
-            ("08-saved-desktops", CGSize(width: 720, height: 980), { model in model.showDockedDesktops(); return AnyView(ScrollView { TilingSetupsView(controller: model.tiling, expandSavedDesktops: true).padding(24) }.foregroundStyle(Design.text).background(Design.canvas)) }),
+            ("06-panel-restoring", .zero, { $0.showRestore(placing: true); return AnyView(TilingMenuView(model: $0, onOpen: {})) }),
+            ("06-panel-other-desktops", .zero, { $0.showRestore(placing: false); return AnyView(TilingMenuView(model: $0, onOpen: {})) }),
+            ("07-desks-new", CGSize(width: 940, height: 420), { $0.forgetEverything(); return AnyView(RootView(model: $0, initialPage: .desks)) }),
+            ("08-other-desk", CGSize(width: 720, height: 900), { model in model.showDockedDesktops(); return AnyView(ScrollView { VStack(alignment: .leading, spacing: 20) { TilingDesksView(controller: model.tiling, opened: Set(model.tiling.otherDesks.map(\.id))) }.padding(24) }.foregroundStyle(Design.text).background(Design.canvas)) }),
             ("09-shortcuts", CGSize(width: 640, height: 900), { model in AnyView(ScrollView { TilingShortcutGuide(controller: model.tiling).padding(20) }.foregroundStyle(Design.text).background(Design.canvas)) }),
             ("10-window-list", CGSize(width: 640, height: 260), { $0.showDockedDesktops(); return AnyView(TilingWindowsList(controller: $0.tiling, displayID: $0.targetDisplay).padding(20).frame(maxHeight: .infinity, alignment: .top).foregroundStyle(Design.text).background(Design.canvas)) })
         ]

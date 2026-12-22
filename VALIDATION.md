@@ -1,5 +1,13 @@
 # DeskWisp validation
 
+## 0.11.0 (build 23): Desks
+
+- Desks replace Setups and guided capture. Unused code from earlier layout features is gone; even with Desks added, the app sources are about 330 lines shorter.
+- 149 of 149 tests pass. New coverage: recording desktops, keeping the docked desk while undocked, matching windows, restore stages, damaged data, and turning old setups into desks. Tests for removed code are gone.
+- `Tools/simulate-desks.sh` passes all 11 scenarios. It runs the shipping controller on a pretend Mac with three displays, five desktops and ten windows: floating and tiled desks, clicks during a restore, stopping it, windows left on the wrong display, apps that refuse, restarted apps, Undo, Pause, displays that arrive one by one, sleep, and windows macOS moves again.
+- Every page and panel state was inspected as native exports.
+- **Not live-tested:** a real dock and undock, with real apps and the way macOS returns desktops to a display. Dragging a window during a restore and opening missing apps are covered by unit tests only.
+
 ## 0.10.0 (build 22): new interface
 
 - New black interface: menu-bar panel, Windows, Setups, Mouse and General. New app and menu-bar icons. Start at login, automatic resume, Health, settings export and import. Screenshots removed.

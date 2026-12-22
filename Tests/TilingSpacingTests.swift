@@ -99,9 +99,7 @@ import Cocoa
 }
 
 @Test func legacyUntrustedMinimumsAreRetainedButNeverLoadedIntoTheNewCache() {
-    let name = "DeskWispSpacingTests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let old = ["/Applications/Browser.app": [100.0, 1050.0], "/System/Applications/Notes.app": [701.0, 1028.0]]
     defaults.set(old, forKey: "TilingMinimums.v1")
     #expect(TilingMinimumCache.load(from: defaults).isEmpty)

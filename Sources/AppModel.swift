@@ -112,7 +112,7 @@ import UniformTypeIdentifiers
         panel.allowedContentTypes = [.json]; panel.nameFieldStringValue = "DeskWisp settings.json"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let file = SettingsFile(mouse: preferences, tiling: tiling.preferences, shortcuts: tiling.shortcutPreferences, setups: tiling.setups)
+            let file = SettingsFile(mouse: preferences, tiling: tiling.preferences, shortcuts: tiling.shortcutPreferences)
             try file.encoded().write(to: url, options: .atomic)
             settingsMessage = "Saved to \(url.lastPathComponent)."
         } catch { settingsMessage = "Couldn’t save the file. \(error.localizedDescription)" }
@@ -129,7 +129,6 @@ import UniformTypeIdentifiers
             imported.enabled = tiling.preferences.enabled
             tiling.preferences = imported
             tiling.shortcutPreferences = file.shortcuts
-            if !tiling.capturingSetup { tiling.setups = file.merging(into: tiling.setups) }
             settingsMessage = "Imported \(url.lastPathComponent)."
         } catch { settingsMessage = error.localizedDescription }
     }

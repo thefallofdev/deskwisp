@@ -41,48 +41,55 @@ import Observation
         ]
         tiling.preferences.screens = ["demo-external": TilingScreenSettings(layout: .side, capacity: 3, gap: 8, mainShare: 0.6), "demo-built-in": TilingScreenSettings(layout: .columns, capacity: 2, gap: 8, mainShare: 0.5)]
         tiling.status = "Automatic tiling is on. Each display keeps its own layout."
-        tiling.setups = [
-            TilingSetup(name: "Daily desk", displays: [
-                TilingSetupDisplay(id: "demo-external", name: "External Display", settings: TilingScreenSettings(), tiles: [["/System/Applications/Utilities/Terminal.app"], ["/System/Applications/Calendar.app"], ["/System/Applications/Notes.app"]])
-            ])
-        ]
+        tiling.deskDisplays = [desk("demo-built-in", "Built-in Retina Display", builtIn: true, aspect: 1.58), desk("demo-external", "External Display", aspect: 1.81)]
+        remember(at: Calendar.current.date(bySettingHour: 8, minute: 41, second: 0, of: Date())!)
     }
 
-    func showDockedDesktops(capturing: Bool = false) {
+    private func desk(_ id: String, _ name: String, builtIn: Bool = false, aspect: Double) -> TilingDeskDisplay {
+        TilingDeskDisplay(id: id, name: name, builtIn: builtIn, aspect: aspect)
+    }
+    /// Two desktops per display, laid out by the shipping tiling geometry.
+    private func remember(at date: Date) {
+        let apps = ["Safari", "Notes", "Calendar", "Mail", "Messages", "Music", "Reminders", "Maps"].map { $0 == "Safari" ? "/Applications/Safari.app" : "/System/Applications/\($0).app" }
+        let layouts: [(TilingLayout, Int)] = [(.columns, 2), (.grid, 1), (.side, 3), (.columns, 2), (.rows, 3), (.grid, 1)]
+        var next = 0
+        var displays = tiling.deskDisplays
+        for index in displays.indices {
+            let area = CGRect(x: 0, y: 0, width: 1000 * displays[index].aspect, height: 1000)
+            displays[index].desktops = (0..<2).map { desktop in
+                let (layout, count) = layouts[index * 2 + desktop]
+                let frames = TilingGeometry.frames(in: area, settings: TilingScreenSettings(layout: layout, capacity: count, gap: 0, mainShare: layout == .side ? 0.6 : 0.5), count: count)
+                return TilingDeskDesktop(id: desktop == 0 ? TilingDesktopIdentity.nativeDefault : UUID().uuidString, ordinal: desktop + 1, tiled: true, windows: frames.enumerated().compactMap { tile, frame in
+                    next += 1
+                    return TilingDeskFrame(frame, in: area).map { TilingDeskWindow(path: apps[(next - 1) % apps.count], frame: $0, tile: tile) }
+                })
+            }
+        }
+        var here = TilingDesk(displays: displays)
+        here.lastRestored = TilingDeskRestored(date: date, placed: here.windowCount, total: here.windowCount)
+        let laptop = TilingDesk(displays: [displays.first { $0.builtIn }!])
+        tiling.deskStore.desks = [here, laptop]
+    }
+
+    func showDockedDesktops() {
         displays.append(DisplayChoice(id: "demo-portrait", number: 3, name: "Portrait Display",
                                       frame: CGRect(x: -1440, y: 0, width: 1440, height: 2560),
                                       visibleFrame: CGRect(x: -1440, y: 25, width: 1440, height: 2535)))
-        tiling.running = false
         tiling.preferences.newWindows = .float
         tiling.running = true
         tiling.windowChoices.append(TiledWindowChoice(id: WindowReference(id: 4, pid: 4), name: "Google Chrome", path: "/Applications/Google Chrome.app", displayID: targetDisplay, tile: nil, stackCount: 0, isFloating: true))
-        let chrome = "/Applications/Google Chrome.app"
-        let calendar = "/System/Applications/Calendar.app"
-        let notes = "/System/Applications/Notes.app"
-        let terminal = "/System/Applications/Utilities/Terminal.app"
-        let royal = "/Applications/Royal TSX.app"
-        let desktopTiles: [[[[String]]]] = [
-            [[[chrome]], [[calendar], [notes]]],
-            [[[terminal], [calendar], [notes]], [[chrome], [chrome]]],
-            [[[royal], [terminal]], []]
-        ]
-        let saved: [TilingSetupDisplay] = displays.enumerated().map { displayIndex, display in
-            TilingSetupDisplay(id: display.id, name: display.name, settings: TilingScreenSettings(), tiles: [], desktops:
-                desktopTiles[displayIndex].enumerated().map { desktopIndex, tiles in
-                    TilingSetupDesktop(id: "00000000-0000-0000-0000-\(String(format: "%012d", displayIndex * 2 + desktopIndex + 1))",
-                                       ordinal: desktopIndex + 1, settings: TilingScreenSettings(), tiles: tiles, verifiedVisibleCapture: true)
-                })
-        }
-        tiling.setups = [TilingSetup(name: "Default-Docked", displays: saved)]
-        tiling.capturingSetup = capturing
-        tiling.setupCaptureProgress = capturing ? [
-            "3 of 6 desktops captured",
-            "Built-in Retina Display: Desktop 1 captured · Desktop 2 remaining",
-            "External Display: Desktop 1 captured · Desktop 2 remaining",
-            "Portrait Display: Desktop 1 captured · Desktop 2 remaining"
-        ] : []
-        tiling.status = capturing ? "Visit each remaining desktop to finish capturing this setup." : "Default-Docked saves 6 verified desktops on 3 displays. New windows stay floating."
+        tiling.deskDisplays.append(desk("demo-portrait", "Portrait Display", aspect: 0.57))
+        remember(at: Calendar.current.date(bySettingHour: 8, minute: 41, second: 0, of: Date())!)
     }
+    func showRestore(placing: Bool) {
+        showDockedDesktops()
+        tiling.deskProgress = TilingDeskProgress(rows: [
+            .init(id: "demo-external", name: "External Display", builtIn: false, state: .done(placed: 3, total: 3)),
+            .init(id: "demo-portrait", name: "Portrait Display", builtIn: false, state: placing ? .restoring : .done(placed: 3, total: 3)),
+            .init(id: "demo-built-in", name: "Built-in Retina Display", builtIn: true, state: placing ? .next : .done(placed: 2, total: 2))
+        ], otherDesktops: 3)
+    }
+    func forgetEverything() { tiling.deskStore.desks = [] }
 
     // Actions are inert: the exporter renders the shipping views, not a running
     // controller. These signatures also catch drift in the view's dependencies.

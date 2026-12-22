@@ -45,39 +45,21 @@ private func reference(_ id: UInt32, pid: Int32 = 1) -> WindowReference { .init(
     }
 }
 
-// MARK: Setup matching
-
-private func window(_ id: UInt32, _ app: String, x: CGFloat) -> WindowCandidate {
-    .init(reference: reference(id), path: "/Applications/\(app).app", frame: CGRect(x: x, y: 0, width: 500, height: 800))
-}
-
-@Test func reopenedAndDuplicateWindowsTakeTheNearestSavedPlace() throws {
-    let left = window(21, "Chrome", x: 10), right = window(20, "Chrome", x: 900), path = left.path
-    let targets = [left.frame!, right.frame!].map { $0.offsetBy(dx: 20, dy: 0) }
-    #expect(try WindowSelection.resolve([path, path], among: [right, left], targets: targets) == [left.reference, right.reference])
-    // A remembered window keeps its place even when another one is nearer.
-    #expect(try WindowSelection.resolve([path, path], among: [left, right], remembered: [right.reference, reference(99)], targets: targets) == [right.reference, left.reference])
-    // A spare window is left alone.
-    let spare = window(5, "Chrome", x: 3000)
-    #expect(try WindowSelection.resolve([path, path], among: [spare, right, left], targets: targets) == [left.reference, right.reference])
-    #expect(throws: WindowSelection.Failure.missing("Chrome")) { try WindowSelection.resolve([path, path], among: [left], targets: targets) }
-}
-
 // MARK: Interrupted tiling
 
 @Test func aClickResumesOnlyTheAutomaticPassItStopped() {
     var interruption = TilingPointerInterruption()
-    interruption.pressed(running: true, applyingSetup: false, busy: true, queued: false)
+    interruption.pressed(running: true, busy: true, queued: false)
     let resumed = interruption.released(), again = interruption.released()
     #expect(resumed && !again)
-    for (running, setup, busy, queued) in [(false, false, true, true), (true, true, true, true), (true, false, false, false)] {
-        interruption.pressed(running: running, applyingSetup: setup, busy: busy, queued: queued)
+    for (running, busy, queued) in [(false, true, true), (true, false, false)] {
+        interruption.pressed(running: running, busy: busy, queued: queued)
         let released = interruption.released()
         #expect(!released)
     }
     // A second press during the same pass keeps the request.
-    interruption.pressed(running: true, applyingSetup: false, busy: false, queued: true)
-    interruption.pressed(running: true, applyingSetup: false, busy: false, queued: false)
+    interruption.pressed(running: true, busy: false, queued: true)
+    interruption.pressed(running: true, busy: false, queued: false)
     let kept = interruption.released()
     #expect(kept)
 }

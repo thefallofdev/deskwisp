@@ -8,12 +8,19 @@ private func sample() -> SettingsFile {
     var mouse = Preferences(); mouse.scrollSpeed = 1.4
     var tiling = TilingPreferences(); tiling.excludedApps = ["/Applications/Example.app"]
     var shortcuts = TilingShortcutPreferences(); _ = shortcuts.set(nil, for: .focus)
-    return SettingsFile(mouse: mouse, tiling: tiling, shortcuts: shortcuts, setups: [TilingSetup(name: "Desk", displays: [])])
+    return SettingsFile(mouse: mouse, tiling: tiling, shortcuts: shortcuts)
 }
 
 @Test func settingsFileKeepsEverySetting() throws {
     let file = sample()
     #expect(try SettingsFile.read(file.encoded()) == file)
+}
+
+@Test func settingsFilesFromBeforeDesksStillOpen() throws {
+    var object = try #require(JSONSerialization.jsonObject(with: sample().encoded()) as? [String: Any])
+    object["deskwispSettings"] = 1; object["setups"] = [["name": "Old desk", "displays": []]]
+    let read = try SettingsFile.read(JSONSerialization.data(withJSONObject: object))
+    #expect(read.mouse == sample().mouse && read.tiling == sample().tiling)
 }
 
 @Test func settingsFileRejectsOtherFilesAndNewerVersions() throws {
@@ -33,13 +40,6 @@ private func sample() -> SettingsFile {
     #expect(read.tiling.screens["display"]?.capacity == 5)
     let used = read.shortcuts.bindings.compactMap(\.shortcut)
     #expect(Set(used).count == used.count)
-}
-
-@Test func importedSetupsReplaceOnlyTheirOwn() {
-    let file = sample()
-    var older = file.setups[0]; older.name = "Old name"
-    let other = TilingSetup(name: "Laptop", displays: [])
-    #expect(file.merging(into: [older, other]).map(\.name) == ["Laptop", "Desk"])
 }
 
 @Test func retiringScreenshotsRestoresOnlyWhatDeskWispChanged() {

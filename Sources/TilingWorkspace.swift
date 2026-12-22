@@ -71,31 +71,11 @@ struct TilingDesktopCatalog: Equatable {
     func currentDesktop(for displayID: String) -> TilingDesktopDescriptor? {
         desktops.first { $0.displayID == displayID && $0.isCurrent }
     }
-    func hasSameTopology(as other: Self) -> Bool {
-        func topology(_ values: [TilingDesktopDescriptor]) -> [TilingDesktopDescriptor] {
-            values.map { .init(id: $0.id, runtimeID: $0.runtimeID, displayID: $0.displayID, ordinal: $0.ordinal, isCurrent: false, orientation: $0.orientation) }
-        }
-        return displays == other.displays && topology(desktops) == topology(other.desktops)
-    }
     func locations(for spaceIDs: [UInt64], frame: CGRect) -> [TilingDesktopLocation] {
         guard let display = displays.first(where: { LayoutDetection.belongs(frame, to: $0.frame, allScreens: displays.map(\.frame)) }) else { return [] }
         let spaces = Set(spaceIDs)
         return desktops.filter { $0.displayID == display.id && spaces.contains($0.runtimeID) }.map(\.location)
     }
-    func coverage(of setup: TilingSetup) -> TilingSetupCoverage {
-        let current = Set(desktops.map(\.location))
-        let captured = Set(setup.displays.flatMap { display in
-            (display.desktops ?? []).filter(\.verifiedVisibleCapture).map { TilingDesktopLocation(displayID: display.id, desktopID: $0.id) }
-        })
-        return .init(captured: current.intersection(captured), uncaptured: current.subtracting(captured), unavailable: captured.subtracting(current))
-    }
-}
-
-struct TilingSetupCoverage: Equatable {
-    let captured: Set<TilingDesktopLocation>
-    let uncaptured: Set<TilingDesktopLocation>
-    let unavailable: Set<TilingDesktopLocation>
-    var isComplete: Bool { uncaptured.isEmpty && unavailable.isEmpty }
 }
 
 struct TilingWorkspaceSnapshot {
@@ -103,8 +83,6 @@ struct TilingWorkspaceSnapshot {
     let windows: [WindowArranger.Window]
     let locationsByWindow: [WindowReference: [TilingDesktopLocation]]
     let hiddenAppPaths: Set<String>
-    let unmappedWindows: [WindowReference]
-    var desktops: [WindowReference: [TilingDesktopLocation]] { locationsByWindow }
 }
 
 enum TilingWorkspaceReadPolicy {
@@ -124,10 +102,10 @@ enum TilingWorkspaceReadPolicy {
 }
 
 extension WindowArranger {
-    // AX window enumeration is limited to the currently visible desktops.
-    // A guide combines these verified captures after the owner visits each
-    // desktop. The catalog lists other desktops, but never asserts they empty.
-    func scanWorkspaceForSetup() async -> TilingWorkspaceSnapshot? {
+    // AX window enumeration is limited to the currently visible desktops, so
+    // each one is recorded while it shows. The catalog lists the others, but
+    // never asserts that they are empty. An incomplete read returns nothing.
+    func scanWorkspace() async -> TilingWorkspaceSnapshot? {
         guard AXIsProcessTrusted(), let catalog = TilingDesktopCatalog.current() else { return nil }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let regularApplications = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != ownPID && $0.bundleURL != nil }
@@ -151,30 +129,21 @@ extension WindowArranger {
         let locations = Dictionary(uniqueKeysWithValues: windows.map { window in
             (window.reference, catalog.locations(for: scanned.workspaceSpaces[window.reference] ?? [], frame: window.frame).filter { visibleLocations.contains($0) })
         })
-        return .init(catalog: catalog, windows: windows, locationsByWindow: locations, hiddenAppPaths: hiddenAppPaths,
-                     unmappedWindows: windows.filter { locations[$0.reference]?.isEmpty != false }.map(\.reference))
+        return .init(catalog: catalog, windows: windows, locationsByWindow: locations, hiddenAppPaths: hiddenAppPaths)
     }
 }
 
-enum TilingWorkspaceBaseline {
-    // CG can identify windows on other Spaces even when AX cannot enumerate
-    // their document objects yet. These identities are only a frozen admission
-    // baseline; they are not evidence of tile eligibility or saved coverage.
-    @MainActor static func capture() -> [TilingAdmission.Candidate]? {
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        let applications = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0.processIdentifier != ownPID && $0.bundleURL != nil }
-        let byPID = Dictionary(uniqueKeysWithValues: applications.map { ($0.processIdentifier, $0) })
+enum TilingWindowInventory {
+    /// Every ordinary window on every desktop. Core Graphics lists them all, so
+    /// this tells a closed window from one that is only somewhere else.
+    static func all() -> Set<WindowReference>? {
         guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        var seen = Set<WindowReference>()
-        return info.compactMap { item -> TilingAdmission.Candidate? in
+        return Set(info.compactMap { item in
             guard (item[kCGWindowLayer as String] as? Int) == 0,
                   let number = item[kCGWindowNumber as String] as? NSNumber,
-                  let owner = item[kCGWindowOwnerPID as String] as? NSNumber,
-                  let app = byPID[owner.int32Value], let path = app.bundleURL?.path else { return nil }
-            let reference = WindowReference(id: number.uint32Value, pid: owner.int32Value)
-            guard reference.id > 0, seen.insert(reference).inserted else { return nil }
-            return TilingAdmissionEnvironment.candidate(reference: reference, path: path)
-        }.sorted { ($0.reference.pid, $0.reference.id) < ($1.reference.pid, $1.reference.id) }
+                  let owner = item[kCGWindowOwnerPID as String] as? NSNumber, number.uint32Value > 0 else { return nil }
+            return WindowReference(id: number.uint32Value, pid: owner.int32Value)
+        })
     }
 }
 

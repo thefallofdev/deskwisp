@@ -1,14 +1,14 @@
 import Foundation
 
 /// Everything a person sets, in one readable file. Window identities, learned
-/// sizes and permissions belong to one Mac and stay out of it.
+/// sizes, desks and permissions belong to one Mac and stay out of it.
 struct SettingsFile: Codable, Equatable {
-    static let currentVersion = 1
+    /// 2 dropped Setups. Files from version 1 still open.
+    static let currentVersion = 2
     var deskwispSettings = currentVersion
     var mouse: Preferences
     var tiling: TilingPreferences
     var shortcuts: TilingShortcutPreferences
-    var setups: [TilingSetup]
 
     enum Problem: LocalizedError {
         case unreadable, newer
@@ -34,10 +34,5 @@ struct SettingsFile: Codable, Equatable {
         file.tiling = file.tiling.validated
         file.shortcuts = file.shortcuts.sanitized
         return file
-    }
-    /// Imported setups replace the ones they share an identity with. Others stay.
-    func merging(into existing: [TilingSetup]) -> [TilingSetup] {
-        let imported = Set(setups.map(\.id))
-        return existing.filter { !imported.contains($0.id) } + setups
     }
 }

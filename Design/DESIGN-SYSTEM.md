@@ -23,8 +23,8 @@ Tokens and controls live in `Sources/TilingStyle.swift`. The notes below record 
 - A page names its job, then gives one short explanation. No dashboard metrics or decorative activity charts.
 - Setting rows group label, explanation, and control. Secondary detail stays beside the setting it explains.
 - Mouse triggers are readable; actions are editable menus. Defaults reflect the user's real mappings.
-- A setup is a saved value: name, application paths, occupied tiles, normalized geometry and desktop-specific settings under stable display and desktop identities. Coverage and window counts make its scope visible. It saves no documents or window contents.
-- Window layouts open with four visual tiling families, an explicit display, capacity, proportions and spacing. Focus modes and automatic overflow controls follow; advanced appearance, exclusions and shortcuts live in disclosures. Setups is the only other segment; it captures and restores the current tiled desk.
+- A desk is what is on screen, remembered: app paths, positions and tile order for one set of displays. It has no name field, capture step or restore button. The page shows every desktop as it was left, then two switches.
+- Window layouts open with four visual tiling families, an explicit display, capacity, proportions and spacing. Focus modes and automatic overflow controls follow; advanced appearance, exclusions and shortcuts live in disclosures. Desks is the only other window page.
 - Slot contents adapt to compact rows; the preview responds directly to spacing and arrangement changes.
 - The sidebar gives access to real modules only. General settings explain the actual permissions and current input conflicts.
 - Menu-bar panels measure content before opening on the icon’s monitor, use a stable viewport and keep the header reachable when extra rows require scrolling. Transient app menus retain native focus; routine window scans never raise an unchanged document.
@@ -63,5 +63,5 @@ Chosen identity: concept B, teal window and wisp. Original GPT Image assets and 
 ## DeskWisp 0.7 workspace membership
 
 - New windows can float independently of overflow. Explicit Add to tiling admits only the chosen window; app-wide exclusions remain separate.
-- Setups guide desktop visits because AX enumeration is limited to visible Spaces. The panel follows across desktops during the guide, which stages verified captures and commits only after complete coverage. Updates preserve unavailable sections; Cancel or a failed inventory retains the previous setup.
-- Open setup restores visible desktop sections explicitly and leaves other windows floating. The interface explains visiting another desktop before restoring its section.
+- Desks record each desktop while it shows, because AX enumeration is limited to visible Spaces. A desktop that has not been visited says so instead of looking empty.
+- A desk goes back by itself. While it does, the panel lists each display and offers one way out; afterwards one line says how many desktops are still to come.

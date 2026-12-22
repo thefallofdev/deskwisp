@@ -120,13 +120,12 @@ private func eventSnapshot(_ windows: [WindowReference], display: String = "scre
 @Test func aSpaceOrDisplayChangeQueuesBehindTheCancelledOldPass() {
     // cancelInFlight has invalidated the old token and cleared its queue, but
     // an AX transaction is still unwinding. The new context cannot be dropped.
-    #expect(TilingReflowScheduling.forced(running: true, applyingSetup: false, busy: true, alreadyQueued: false) == .afterCurrentPass)
+    #expect(TilingReflowScheduling.forced(running: true, busy: true, alreadyQueued: false) == .afterCurrentPass)
     // Once its defer clears busy, the preserved request starts under the new
     // token. Duplicate scheduled requests remain coalesced.
-    #expect(TilingReflowScheduling.forced(running: true, applyingSetup: false, busy: false, alreadyQueued: false) == .dispatch)
-    #expect(TilingReflowScheduling.forced(running: true, applyingSetup: false, busy: false, alreadyQueued: true) == .ignore)
-    #expect(TilingReflowScheduling.forced(running: false, applyingSetup: false, busy: true, alreadyQueued: false) == .ignore)
-    #expect(TilingReflowScheduling.forced(running: true, applyingSetup: true, busy: true, alreadyQueued: false) == .ignore)
+    #expect(TilingReflowScheduling.forced(running: true, busy: false, alreadyQueued: false) == .dispatch)
+    #expect(TilingReflowScheduling.forced(running: true, busy: false, alreadyQueued: true) == .ignore)
+    #expect(TilingReflowScheduling.forced(running: false, busy: true, alreadyQueued: false) == .ignore)
 }
 
 @Test func aPartialReconnectScanCanReflowWithoutLosingTheReturningOrder() {

@@ -8,7 +8,6 @@ import SwiftUI
     var toggleItem: NSMenuItem!
     let panel = MenuPanel()
     var statusMenu: NSMenu!
-    var captureWindowBehavior: NSWindow.CollectionBehavior?
     var guide: PermissionGuide!
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Readable only while macOS is delivering the launch event.
@@ -27,17 +26,6 @@ import SwiftUI
         window.backgroundColor = .black
         window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 760, height: 520)
         window.center()
-        model.tiling.onCaptureSessionChanged = { [weak self] capturing in
-            guard let self else { return }
-            if capturing {
-                self.captureWindowBehavior = self.window.collectionBehavior
-                self.window.collectionBehavior.remove(.moveToActiveSpace)
-                self.window.collectionBehavior.insert(.canJoinAllSpaces)
-            } else if let previous = self.captureWindowBehavior {
-                self.window.collectionBehavior = previous
-                self.captureWindowBehavior = nil
-            }
-        }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.setAccessibilityLabel("DeskWisp")
         let menu = NSMenu()

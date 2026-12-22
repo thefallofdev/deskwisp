@@ -37,9 +37,7 @@ import Cocoa
 }
 
 @Test func tilingShortcutPersistenceRetainsOffAndDiscardsUnsafeBindings() throws {
-    let domain = "DeskWisp.TilingShortcutTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: domain))
-    defer { defaults.removePersistentDomain(forName: domain) }
+    let defaults = MemoryDefaults()
     var settings = TilingShortcutPreferences()
     settings.enabled = false
     let disabled = settings.set(nil, for: .focus)
@@ -64,9 +62,7 @@ import Cocoa
 }
 
 @Test func shortcutsForRemovedCommandsDoNotResetTheOthers() throws {
-    let domain = "DeskWisp.TilingShortcutTests.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: domain))
-    defer { defaults.removePersistentDomain(forName: domain) }
+    let defaults = MemoryDefaults()
     let json = #"{"enabled":true,"bindings":[{"command":"noPeek","shortcut":{"keyCode":2,"modifiers":6144}},{"command":"retile","shortcut":{"keyCode":40,"modifiers":6144}},{"command":"cleanSpace"},{"command":"focus"}]}"#
     defaults.set(Data(json.utf8), forKey: TilingShortcutPreferences.key)
     let restored = TilingShortcutPreferences.load(from: defaults)

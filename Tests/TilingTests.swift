@@ -127,9 +127,7 @@ func tilingFramesStayInsideUsableDisplayWithoutOverlap(layout: TilingLayout) {
     settings.layout = .side; settings.capacity = 4; settings.mainShare = 0.6
     preferences.screens["stable-display-uuid"] = settings
     preferences.enabled = true
-    let name = "DeskWispTilingTests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     defaults.set(try JSONEncoder().encode(preferences), forKey: TilingPreferences.key)
     #expect(TilingPreferences.load(from: defaults) == preferences)
     #expect(preferences.screens["another-display"] == nil)

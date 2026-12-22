@@ -104,8 +104,8 @@ App names and displays in the concepts are sample data.
 ## Build order
 
 1. **Reliability (done in 0.7.4):** fixes 1–9 and stable signing. Moving input to its own thread waits for testing with a physical mouse.
-2. **Desks:** save continuously, restore on dock. Needs a real dock and undock test.
+2. **Desks (done in 0.11.0):** save continuously, restore on dock. Still needs a real dock and undock test. The on-screen notice in the concept was left out, because DeskWisp draws nothing over other apps; the panel shows progress.
 3. **Removals (done):** the presentation extras and borders in 0.8.0, Screenshots in 0.10.0.
-4. **Redesign (done in 0.10.0):** panel, pages, icon, start at login, Health, export and import. The Setups page becomes Desks with step 2.
+4. **Redesign (done in 0.10.0):** panel, pages, icon, start at login, Health, export and import. The Setups page became Desks in 0.11.0.
 5. **New tools:** only those chosen.
 

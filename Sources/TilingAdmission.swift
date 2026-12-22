@@ -3,8 +3,8 @@ import Security
 import Darwin
 
 // This ledger remembers explicitly managed windows across a DeskWisp restart,
-// not a restart of their owning apps or login session. Reusable Setups continue
-// to contain app paths and tile membership without these transient identities.
+// not a restart of their owning apps or login session. Desks keep their
+// own record of which windows belong where.
 struct TilingAdmission {
     struct Candidate: Equatable {
         let reference: WindowReference

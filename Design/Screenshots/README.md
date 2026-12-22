@@ -10,9 +10,9 @@ Native exports of the shipping views with demo settings, made by `Tools/capture-
 | --- | --- |
 | <img src="deskwisp-03-mouse@2x.png" width="430"> | <img src="deskwisp-04-general@2x.png" width="430"> |
 
-| Setups | Capturing a setup |
+| Desks | Just docked |
 | --- | --- |
-| <img src="deskwisp-02-setups@2x.png" width="430"> | <img src="deskwisp-07-setup-capture@2x.png" width="430"> |
+| <img src="deskwisp-02-desks@2x.png" width="560"> | <img src="deskwisp-06-panel-restoring@2x.png" width="300"> |
 
 | First launch | Finished |
 | --- | --- |

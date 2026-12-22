@@ -81,59 +81,6 @@ private func managedDisplay(_ id: String, current: UInt64 = 12) -> [String: Any]
     #expect(catalog.locations(for: [12], frame: CGRect(x: 8, y: 8, width: 500, height: 500)) == [.init(displayID: "right", desktopID: secondDesktopID)])
 }
 
-@Test func setupCoverageSeparatesUncapturedAndUnavailableDesktops() throws {
-    let catalog = try #require(TilingDesktopCatalog.parse(managedDisplays: [managedDisplay("display")], displays: [testDisplay("display")]))
-    let captured = TilingSetupDesktop(id: firstDesktopID, ordinal: 1, settings: .init(), tiles: [], normalizedFrames: [], verifiedVisibleCapture: true)
-    let unavailable = TilingSetupDesktop(id: UUID().uuidString, ordinal: 3, settings: .init(), tiles: [], normalizedFrames: [], verifiedVisibleCapture: true)
-    let setup = TilingSetup(name: "Desk", displays: [.init(id: "display", name: "Display", settings: .init(), tiles: [], desktops: [captured, unavailable])])
-    let coverage = catalog.coverage(of: setup)
-    #expect(coverage.captured == [.init(displayID: "display", desktopID: firstDesktopID)])
-    #expect(coverage.uncaptured == [.init(displayID: "display", desktopID: secondDesktopID)])
-    #expect(coverage.unavailable.count == 1)
-    #expect(!coverage.isComplete)
-    let legacy = TilingSetup(name: "Old", displays: [.init(id: "display", name: "Display", settings: .init(), tiles: [["/Applications/Browser.app"]])])
-    #expect(catalog.coverage(of: legacy).captured.isEmpty)
-}
-
-@Test func threeVisibleDesktopCapturesCannotClaimSixDesktopCoverage() throws {
-    let displays = [testDisplay("one"), testDisplay("two", x: 1600), testDisplay("three", x: 3200)]
-    let catalog = try #require(TilingDesktopCatalog.parse(managedDisplays: displays.map { managedDisplay($0.id) }, displays: displays))
-    let captured = catalog.displays.map { display -> TilingSetupDisplay in
-        let sections = catalog.desktops.filter { $0.displayID == display.id }.map { desktop in
-            TilingSetupDesktop(id: desktop.id, ordinal: desktop.ordinal, settings: .init(),
-                               tiles: [[desktop.isCurrent ? "/Applications/Browser.app" : "/Applications/Unverified.app"]],
-                               verifiedVisibleCapture: desktop.isCurrent)
-        }
-        return .init(id: display.id, name: display.name, settings: .init(), tiles: [], desktops: sections)
-    }
-    let setup = TilingSetup(name: "Three visited desktops", displays: captured)
-    let coverage = catalog.coverage(of: setup)
-    #expect(catalog.desktops.count == 6)
-    #expect(setup.desktopCount == 3)
-    #expect(setup.unverifiedDesktopCount == 3)
-    #expect(setup.windowCount == 3)
-    #expect(setup.allAppPaths == ["/Applications/Browser.app"])
-    #expect(coverage.captured.count == 3)
-    #expect(coverage.uncaptured.count == 3)
-    #expect(!coverage.isComplete)
-}
-
-@Test func guidedCaptureTopologyAllowsSpaceSwitchesButNotDisplayOrDesktopChanges() throws {
-    let displays = [testDisplay("display")]
-    let before = try #require(TilingDesktopCatalog.parse(managedDisplays: [managedDisplay("display", current: 11)], displays: displays))
-    let switched = try #require(TilingDesktopCatalog.parse(managedDisplays: [managedDisplay("display", current: 12)], displays: displays))
-    #expect(before != switched)
-    #expect(before.hasSameTopology(as: switched))
-    var entry = managedDisplay("display")
-    var spaces = entry["Spaces"] as! [[String: Any]]
-    spaces.append(["id64": NSNumber(value: 13), "uuid": UUID().uuidString, "type": NSNumber(value: 0)])
-    entry["Spaces"] = spaces
-    let extra = try #require(TilingDesktopCatalog.parse(managedDisplays: [entry], displays: displays))
-    #expect(!before.hasSameTopology(as: extra))
-    let moved = try #require(TilingDesktopCatalog.parse(managedDisplays: [managedDisplay("display")], displays: [testDisplay("display", x: -1600)]))
-    #expect(!before.hasSameTopology(as: moved))
-}
-
 @Test func workspaceGroupingPreservesSideTileOrderAndStacks() throws {
     let area = CGRect(x: 0, y: 0, width: 1600, height: 1000)
     var settings = TilingScreenSettings(); settings.layout = .side; settings.capacity = 3

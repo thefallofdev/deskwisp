@@ -156,16 +156,3 @@ struct WheelAcceleration {
     }
     mutating func reset() { self = Self() }
 }
-
-enum TileGeometry {
-    // AppKit coordinates; conversion to Accessibility's top-left origin happens at the boundary.
-    static func columns(in frame: CGRect, count: Int = 3, gap: CGFloat) -> [CGRect] {
-        guard count > 0 else { return [] }
-        let safeGap = min(max(0, gap), frame.width / CGFloat(count + 1) / 2)
-        let width = (frame.width - safeGap * CGFloat(count + 1)) / CGFloat(count)
-        return (0..<count).map { index in
-            CGRect(x: frame.minX + safeGap + CGFloat(index) * (width + safeGap), y: frame.minY + safeGap,
-                   width: width, height: max(1, frame.height - safeGap * 2))
-        }
-    }
-}
