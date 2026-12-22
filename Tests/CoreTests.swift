@@ -281,15 +281,12 @@ private func candidate(_ id: UInt32, _ app: String, pid: Int32 = 100) -> WindowC
 @Test func rememberedWindowsKeepTheirIdentityAfterMovingMonitors() throws {
     let first = candidate(1, "Terminal"), second = candidate(2, "Terminal")
     #expect(try WindowSelection.resolve([first.path, second.path], among: [first, second], remembered: [second.reference, first.reference]) == [second.reference, first.reference])
-    #expect(throws: WindowSelection.Failure.rememberedMissing("Terminal")) {
-        try WindowSelection.resolve([first.path], among: [second], remembered: [first.reference])
-    }
-    #expect(throws: WindowSelection.Failure.rememberedMissing("Terminal")) {
-        try WindowSelection.resolve([first.path], among: [candidate(1, "Terminal", pid: 200)], remembered: [first.reference])
-    }
-    #expect(throws: WindowSelection.Failure.rememberedMissing("Terminal")) {
-        try WindowSelection.resolve([first.path, second.path], among: [first, second], remembered: [first.reference, first.reference])
-    }
+    // One window left for one place is not a guess, even after a reopen.
+    #expect(try WindowSelection.resolve([first.path], among: [second], remembered: [first.reference]) == [second.reference])
+    let relaunched = candidate(1, "Terminal", pid: 200)
+    #expect(try WindowSelection.resolve([first.path], among: [relaunched], remembered: [first.reference]) == [relaunched.reference])
+    // A repeated identity never puts one window in two places.
+    #expect(try WindowSelection.resolve([first.path, second.path], among: [first, second], remembered: [first.reference, first.reference]) == [first.reference, second.reference])
 }
 
 private func display(_ id: String, number: Int = 1, width: CGFloat = 1920) -> DisplayChoice {

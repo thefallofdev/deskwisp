@@ -42,10 +42,11 @@ import QuartzCore
     private var residualY = 0.0
     private var scrollPID: pid_t = 0
     private(set) var active = false
+    private var recovery = InputTapRecovery()
 
     func start() -> Bool {
         guard !active, AXIsProcessTrusted() else { return active }
-        spaces.reset()
+        spaces.reset(); recovery.reset()
         let types: [CGEventType] = [.otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         // A single main-run-loop tap owns all mutable event state. Synthetic events are tagged.
@@ -76,8 +77,7 @@ import QuartzCore
     func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         let pass = Unmanaged.passUnretained(event)
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            // Pass through on failure; don't leave an input filter in an unknown state.
-            stop(); onFailure?("Input paused by macOS. Resume when you’re ready."); return pass
+            resumeAfterInterruption(); return pass
         }
         guard active, event.getIntegerValueField(.eventSourceUserData) != spaceSnapEventTag else { return pass }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
@@ -110,6 +110,20 @@ import QuartzCore
             capturedKeys.insert(event.getIntegerValueField(.keyboardEventKeycode)); return nil
         }
         return pass
+    }
+
+    private func resumeAfterInterruption() {
+        guard active, let tap else { return }
+        // Releases may have been missed while the tap was off. Forget what was
+        // held so a later release is never swallowed.
+        cancelScroll()
+        capturedButtons.removeAll(); capturedKeys.removeAll(); screenshotKeys.removeAll()
+        if recovery.shouldResume(at: ProcessInfo.processInfo.systemUptime) {
+            CGEvent.tapEnable(tap: tap, enable: true)
+            if CGEvent.tapIsEnabled(tap: tap) { onAction?("Mouse input resumed after a macOS interruption."); return }
+        }
+        // Pass through on failure; don't leave an input filter in an unknown state.
+        stop(); onFailure?("Input paused by macOS. Resume when you’re ready.")
     }
 
     private func cancelPendingDisplayCapture() {
@@ -178,13 +192,14 @@ import QuartzCore
         switch action {
         case .native: return false
         case .previousSpace, .nextSpace:
-            if preferences.spacesEnabled { return spaces.request(right: action == .nextSpace) }
+            if preferences.spacesEnabled, spaces.request(right: action == .nextSpace) { return true }
             return postSymbolic(action == .nextSpace ? 81 : 79)
         case .missionControl:
             if postSymbolic(32) { return true }
             return NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
-        case .back: return postKey(33, flags: .maskCommand)
-        case .forward: return postKey(30, flags: .maskCommand)
+        case .back, .forward:
+            guard NavigationKeys.supported(by: NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else { return false }
+            return postKey(action == .back ? 33 : 30, flags: .maskCommand)
         case .copy: return postKey(8, flags: .maskCommand)
         case .paste: return postKey(9, flags: .maskCommand)
         }

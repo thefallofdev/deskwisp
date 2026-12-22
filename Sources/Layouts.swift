@@ -186,7 +186,9 @@ struct SingleWindowChoice: Identifiable {
     var originals: [Original] = []
     var learnedMinimums: [String: CGSize] = [:]
     let tilingWorker = TilingAXWorker()
-    var canUndo: Bool { !originals.isEmpty }
+    var tilingHistory = TilingUndoHistory<Original>()
+    var undoBaseline: TilingUndoBaseline?
+    var canUndo: Bool { !tilingHistory.isEmpty }
     private var primaryTop: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
     func flip(_ rect: CGRect) -> CGRect { CGRect(x: rect.minX, y: primaryTop - rect.maxY, width: rect.width, height: rect.height) }
     func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {

@@ -6,12 +6,14 @@ enum TilingCommand: String, Codable, CaseIterable, Identifiable {
     case nextWindow, previousWindow, nextStack, previousStack
     case grow, shrink, resetSize, toggleFloat, alwaysFloat, focus, noPeek, cleanSpace, tabView
     case capacity1, capacity2, capacity3, capacity4, capacity5
+    case undo // Last, so an existing custom shortcut keeps its keys.
 
     var id: String { rawValue }
     var title: String {
         switch self {
         case .toggleTiling: "Automatic tiling"
         case .retile: "Retile"
+        case .undo: "Undo last move"
         case .primary: "Make primary"
         case .swapLeft: "Swap left"
         case .swapRight: "Swap right"
@@ -123,6 +125,7 @@ struct TilingShortcutBinding: Codable, Equatable, Identifiable {
         switch command {
         case .toggleTiling: key = 17
         case .retile: key = 15
+        case .undo: key = 32
         case .primary: key = 36
         case .swapLeft: key = 123
         case .swapRight: key = 124

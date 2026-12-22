@@ -13,6 +13,12 @@ import SwiftUI
         NSApp.setActivationPolicy(.accessory)
         model = AppModel()
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 870), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        // A laptop screen can be shorter than the preferred window.
+        if let available = NSScreen.main?.visibleFrame.size {
+            var frame = window.frame
+            frame.size = NSSize(width: min(frame.width, available.width), height: min(frame.height, available.height))
+            window.setFrame(frame, display: false)
+        }
         window.title = "DeskWisp"; window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 940, height: 750)
         window.contentView = NSHostingView(rootView: RootView(model: model, initialPage: .layouts))
@@ -35,7 +41,7 @@ import SwiftUI
         toggleItem = item("Start tools", #selector(toggle)); menu.addItem(toggleItem)
         menu.addItem(.separator())
         menu.addItem(item("Tile selected display", #selector(tileDisplay)))
-        menu.addItem(item("Undo tiling", #selector(undoTiling)))
+        menu.addItem(item("Undo last move", #selector(undoTiling)))
         menu.addItem(.separator())
         let quit = item("Quit DeskWisp", #selector(quit)); quit.keyEquivalent = "q"; menu.addItem(quit)
         statusMenu = menu

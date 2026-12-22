@@ -1,5 +1,13 @@
 # DeskWisp validation
 
+## 0.7.4 — reliability, 22 December 2026
+
+- All 161 local tests pass. New coverage: brief and repeated input interruptions, unconfirmed Space changes and the rest period, Back/Forward app matching, reopened and duplicate windows in Setups, a click during an automatic pass, and step-by-step Undo.
+- The full app and showcase typechecks, optimized build, non-posting self-test and strict signature check pass. The build uses a stable Apple Development identity.
+- Setup matching changed on purpose: a reopened window, or several windows of one app after a restart, now restores to the nearest saved position. 0.7.3 refused both.
+- **Not live-tested.** The review Mac has no Device Control grant for DeskWisp. Physical scrolling, Command + Mouse 4/5, Back/Forward, Undo, a click during tiling, Setups and permission persistence across rebuilds still need a live check.
+- The input tap still runs on the main run loop. Moving it to its own thread affects verified scroll and Space feel, so it waits for a session with physical input testing.
+
 ## 0.7.3 — screenshot destinations and display selection, 9 December 2026
 
 - Region & window offers **Clipboard + file + thumbnail**. One native region/window selection produces the saved file. Apple’s script host copies that file as a pasteable image, and Quick Look renders the DeskWisp thumbnail from its URL. Clicking the thumbnail opens the saved image in Preview.

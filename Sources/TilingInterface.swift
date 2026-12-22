@@ -161,7 +161,7 @@ struct TilingSettingsView: View {
             DisclosureGroup("Keyboard shortcuts", isExpanded: $showShortcuts) {
                 TilingShortcutGuide(controller: controller).padding(.top, 12)
             }.font(.system(size: 12, weight: .medium))
-            Text("Each display remembers its own layout. Dialogs, hidden apps and full-screen windows stay out of the way. Pause or Undo stops automatic movement.")
+            Text("Each display remembers its own layout. Dialogs, hidden apps and full-screen windows stay out of the way. Pause stops automatic movement. Undo goes back one move.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

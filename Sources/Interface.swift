@@ -199,7 +199,7 @@ struct RootView: View {
                     if index != model.preferences.bindings.count - 1 { Divider().padding(.leading, 56) }
                 }
             }.disabled(!model.preferences.mouseEnabled)
-            Text("Actions happen on press. Unassigned buttons keep their usual behaviour.").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text("Actions happen on press. Back and Forward work in browsers, Finder and similar apps; other apps get the normal button.").fixedSize(horizontal: false, vertical: true).font(.system(size: 11)).foregroundStyle(.secondary)
             if !model.conflicts.isEmpty { setupNote }
             if !model.trusted { accessCard }
         }

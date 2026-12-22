@@ -90,6 +90,7 @@ struct TilingReflowRequests {
         var displayID: String? { if case .display(let id) = self { id } else { nil } }
     }
     private var pending: [Scope] = []
+    var isEmpty: Bool { pending.isEmpty }
     mutating func enqueue(displayID: String?) {
         guard let displayID else { pending = [.all]; return }
         guard !pending.contains(.all) else { return }
@@ -98,6 +99,16 @@ struct TilingReflowRequests {
     }
     mutating func take() -> Scope? { pending.isEmpty ? nil : pending.removeFirst() }
     mutating func cancel() { pending.removeAll() }
+}
+
+// A click must win over automatic movement, but the pass it stops still has to
+// finish once the button is up. Otherwise the desk stays partly arranged.
+struct TilingPointerInterruption {
+    private var pending = false
+    mutating func pressed(running: Bool, applyingSetup: Bool, busy: Bool, queued: Bool) {
+        if running && !applyingSetup && (busy || queued) { pending = true }
+    }
+    mutating func released() -> Bool { defer { pending = false }; return pending }
 }
 
 struct TilingPointerCapture {
@@ -1045,7 +1056,7 @@ extension WindowArranger {
         mergeTilingMinimums(result.minimums)
         return result.windows.map { Window(element: $0.element, id: $0.reference.id, pid: $0.reference.pid, path: $0.path, frame: $0.frame) }
     }
-    func placeForTiling(_ placements: [Placement], preservingUndo: Bool = true, captureUndo: Bool = true, token: TilingCancellationToken) async -> PlacementResult {
+    func placeForTiling(_ placements: [Placement], captureUndo: Bool = true, token: TilingCancellationToken) async -> PlacementResult {
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         let screens = NSScreen.screens
         let snapshot = placements.map { placement in
@@ -1059,17 +1070,14 @@ extension WindowArranger {
             return .init(succeeded: false, message: "Arranging cancelled. Previous positions were restored where visible.")
         }
         if result.succeeded && captureUndo {
-            if !preservingUndo { originals.removeAll() }
-            originals += result.originals.filter { old in !originals.contains { $0.reference == old.reference } }.map { .init(window: $0.element, reference: $0.reference, frame: $0.frame) }
+            let moved = result.originals.filter { old in result.placedFrames[old.reference].map { !Self.nearlyEqual($0, old.frame) } ?? true }
+            tilingHistory.record(Dictionary(moved.map { ($0.reference, Original(window: $0.element, reference: $0.reference, frame: $0.frame)) }, uniquingKeysWith: { first, _ in first }),
+                                 baseline: undoBaseline, at: ProcessInfo.processInfo.systemUptime)
         }
         return .init(succeeded: result.succeeded, refused: result.refused, message: result.message, retryable: result.retryable, placedFrames: result.appKitPlacedFrames(primaryTop: top))
     }
-    func undoForTiling() async -> String {
-        guard !originals.isEmpty else { return "No layout to undo yet." }
-        let snapshot = originals.map { TilingAXWorker.OriginalSnapshot(element: $0.window, reference: $0.reference, frame: $0.frame) }
-        originals.removeAll()
-        let restored = await tilingWorker.restore(snapshot)
-        return restored ? "Previous window positions restored." : "Some windows could not be restored because they closed or left the visible desktop."
+    func restoreForTiling(_ step: TilingUndoHistory<Original>.Step) async -> Bool {
+        await tilingWorker.restore(step.items.values.map { .init(element: $0.window, reference: $0.reference, frame: $0.frame) })
     }
     func frameForTiling(_ window: Window) async -> CGRect? {
         await tilingWorker.frame(of: tilingSnapshot(window), primaryTop: NSScreen.screens.first?.frame.maxY ?? 0)
