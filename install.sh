@@ -61,7 +61,7 @@ install_deskwisp() {
     [[ -z "$trial" ]] || return 0
     (( clear_permission )) && tccutil reset Accessibility "$bundle" >/dev/null 2>&1 || true
     open "$target"
-    print "If it asks, allow DeskWisp in System Settings → Privacy & Security → Device Control and Data Access, then choose Start tools."
+    print "If it needs permission, DeskWisp opens the right page and shows you what to drag."
 }
 
 install_deskwisp

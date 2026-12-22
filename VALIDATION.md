@@ -1,5 +1,12 @@
 # DeskWisp validation
 
+
+## 0.9.0 (build 21): guided permission setup
+
+- 167 of 167 tests pass, including card placement on small, tall, full-screen and second-display windows.
+- Live on macOS 27.0 in a separate test app using the same guide code: the welcome window opened, the Device Control page came to the front, the card and demonstration appeared beside System Settings, quitting System Settings brought the welcome back, and the restart opened a fresh copy that showed the last step.
+- The setup screens were inspected as native exports from `Tools/capture-setup.sh`.
+- Not live-tested: dropping DeskWisp into the list, the switch and password prompt, clearing an old entry, noticing the grant, and tools starting after it. These need a person at the Mac.
 ## 0.8.0 — fewer extras, one-command install, 22 December 2026
 
 - Removed No peek, Clean Space, the hover bar, activate on hover, all window borders and styling, and the reserved screen edge. Pointer movement is no longer monitored.

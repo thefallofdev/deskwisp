@@ -6,8 +6,8 @@
 <key>CFBundleIdentifier</key><string>local.andrew.deskwisp</string>
 <key>CFBundleExecutable</key><string>DeskWisp</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.8.0</string>
-<key>CFBundleVersion</key><string>20</string>
+<key>CFBundleShortVersionString</key><string>0.9.0</string>
+<key>CFBundleVersion</key><string>21</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>CFBundleIconFile</key><string>DeskWisp</string>
 <key>LSUIElement</key><true/>

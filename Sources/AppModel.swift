@@ -34,6 +34,7 @@ import Observation
     let tiling: TilingController
     private var poller: Timer?
     var onStatusChange: (() -> Void)?
+    var onNeedsPermission: (() -> Void)?
 
     init() {
         let arranger = WindowArranger()
@@ -79,7 +80,7 @@ import Observation
     func toggleActive() {
         if active { pause(); return }
         refresh()
-        guard trusted else { message = "Enable Device Control access in System Settings."; return }
+        guard trusted else { message = "Allow Device Control to start your tools."; onNeedsPermission?(); return }
         guard conflicts.isEmpty else { message = "Turn off \(conflicts.joined(separator: " and ")) before starting."; return }
         guard input.start() else { message = "macOS could not connect input controls. Check access, then reopen the app."; return }
         active = true; tiling.setToolsActive(true); message = "Your tools are active"; onStatusChange?()
@@ -133,11 +134,7 @@ import Observation
     }
 
     func openPrivacy() {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-        // macOS 27 renamed this pane, but kept the Accessibility privacy anchor.
-        let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility")!
-        NSWorkspace.shared.open(url)
+        if AXIsProcessTrusted() { PermissionGuide.openSettingsPane() } else { onNeedsPermission?() }
     }
     func identifyDisplays() {
         for panel in displayLabels { panel.orderOut(nil) }

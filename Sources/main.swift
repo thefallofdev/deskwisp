@@ -9,6 +9,7 @@ import SwiftUI
     let popover = NSPopover()
     var statusMenu: NSMenu!
     var captureWindowBehavior: NSWindow.CollectionBehavior?
+    var guide: PermissionGuide!
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         model = AppModel()
@@ -58,7 +59,17 @@ import SwiftUI
         }
         editItem.submenu = editMenu; appMenu.addItem(editItem); NSApp.mainMenu = appMenu
         model.onStatusChange = { [weak self] in self?.toggleItem.title = self?.model.active == true ? "Pause tools" : "Start tools" }
-        showWindow()
+        guide = PermissionGuide()
+        guide.onOpenSettings = { [weak self] in self?.showWindow() }
+        guide.onStart = { [weak self] in
+            guard let model = self?.model else { return nil }
+            if !model.active { model.toggleActive() }
+            return model.active ? nil : model.message
+        }
+        model.onNeedsPermission = { [weak self] in self?.popover.performClose(nil); self?.guide.begin() }
+        if !model.trusted { guide.showWelcome() }
+        else if CommandLine.arguments.contains(PermissionGuide.finishArgument) { guide.showFinished() }
+        else { showWindow() }
     }
     func item(_ title: String, _ action: Selector) -> NSMenuItem { let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; return item }
     @objc func showWindow() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
@@ -102,7 +113,7 @@ import SwiftUI
     @objc func undoTiling() { model.tiling.undo() }
     @objc func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) { model.pause() }
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { if guide.inProgress { guide.resume() } else { showWindow() }; return true }
 }
 
 if CommandLine.arguments.contains("--self-test") { runSelfTests() }
