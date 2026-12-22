@@ -39,7 +39,6 @@ private struct TilingDeskKey: Hashable {
             if oldValue.enabled != preferences.enabled { updateRunning() }
             else if running { scheduleReflow() }
             updateShortcuts()
-            updateOverlays()
         }
     }
     var shortcutPreferences: TilingShortcutPreferences {
@@ -55,7 +54,6 @@ private struct TilingDeskKey: Hashable {
     var setupCaptureProgress: [String] = []
     var desktopCatalog: TilingDesktopCatalog?
     var focusActive = false
-    var cleanSpaceActive = false
     var tabViewVisible = false
     var activeAppPath: String?
     var activeAppName = "Current app"
@@ -102,7 +100,6 @@ private struct TilingDeskKey: Hashable {
     @ObservationIgnored private var screenObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var globalMouse: Any?
     @ObservationIgnored private var localMouse: Any?
-    @ObservationIgnored private var pointerTimer: Timer?
     @ObservationIgnored private var pointerCapture = TilingPointerCapture()
     @ObservationIgnored private var dragSource: (reference: WindowReference, start: CGPoint, frame: CGRect, generation: UInt64)?
     @ObservationIgnored private var setupTimer: Timer?
@@ -131,7 +128,6 @@ private struct TilingDeskKey: Hashable {
         preferences = monitoring ? TilingPreferences.load(from: defaults) : TilingPreferences()
         shortcutPreferences = monitoring ? TilingShortcutPreferences.load(from: defaults) : TilingShortcutPreferences()
         setups = monitoring ? TilingSetup.load(from: defaults) : []
-        preferences.noPeek = false
         if monitoring {
             // Learned application size limits contain no window identities.
             arranger.learnedMinimums = TilingMinimumCache.load(from: defaults)
@@ -213,7 +209,7 @@ private struct TilingDeskKey: Hashable {
     func setToolsActive(_ enabled: Bool) {
         toolsActive = enabled
         if !enabled {
-            cancelInFlight(); cancelSetup(); discardFocus(); preferences.noPeek = false
+            cancelInFlight(); cancelSetup(); discardFocus()
             displaySettleTask?.cancel(); displaySettleTask = nil
             if displayTransition.settlesAt != nil { displayTransition = TilingDisplayTransition() }
             displayReflowPending = false
@@ -232,7 +228,7 @@ private struct TilingDeskKey: Hashable {
         preferences.enabled = enabled
         if enabled && !toolsActive { status = "Start DeskWisp’s tools to enable automatic tiling. Tile now works once." }
     }
-    func pause() { cancelInFlight(); preferences.enabled = false; cancelSetup(); discardFocus(); overlays.hideAll(); status = "Tiling paused. Your windows stay where they are."; onChange?() }
+    func pause() { cancelInFlight(); preferences.enabled = false; cancelSetup(); discardFocus(); overlays.hideTabView(); status = "Tiling paused. Your windows stay where they are."; onChange?() }
     func undo() {
         cancelInFlight(); cancelSetup(); discardFocus()
         let hidden = hiddenBySetup; hiddenBySetup.removeAll()
@@ -250,7 +246,7 @@ private struct TilingDeskKey: Hashable {
         busy = true
         defer {
             busy = false; pendingLayouts.cancel(); undoAvailable = arranger.canUndo
-            publishChoices(); updateOverlays(); onUndo?(status)
+            publishChoices(); onUndo?(status)
         }
         let windows = await arranger.scanForTiling()
         currentWindows = windows
@@ -330,7 +326,7 @@ private struct TilingDeskKey: Hashable {
             cancelInFlight()
             displayReflowPending = false
             if !toolsActive { removeObservers() }
-            shortcuts.stop(); overlays.hideAll(); cancelSetup()
+            shortcuts.stop(); overlays.hideTabView(); cancelSetup()
             status = "Tiling paused. Your windows stay where they are."
         }
         updateShortcuts(); onChange?()
@@ -357,7 +353,6 @@ private struct TilingDeskKey: Hashable {
         currentWindows = windows
         updateActiveWindow(reference: focused); publishChoices()
         publishLearnedSizes()
-        updateOverlays()
         // A focus refresh can discover a new document before AXWindowCreated
         // arrives. Record it and request the same real membership change here.
         if running && !applyingSetup && membership.needsReflow(membershipSnapshot(windows)) { tileNow() }
@@ -461,7 +456,7 @@ private struct TilingDeskKey: Hashable {
     func tileNow(displayID: String? = nil) {
         guard !capturingSetup else { return }
         guard monitoring, AXIsProcessTrusted() else { status = "Enable Device Control access before arranging windows."; return }
-        guard !stageManagerActive else { status = "Tiling is paused while Stage Manager is on."; overlays.hideAll(); return }
+        guard !stageManagerActive else { status = "Tiling is paused while Stage Manager is on."; overlays.hideTabView(); return }
         guard displayLayoutReady() else { return }
         let displayID = displayReflowPending ? nil : displayID
         // A pending reconnect pass also survives cancellation by ordinary mouse input.
@@ -476,7 +471,7 @@ private struct TilingDeskKey: Hashable {
     }
     private func reflow(displayID: String?, token: TilingCancellationToken) async {
         defer {
-            busy = false; publishChoices(); updateOverlays()
+            busy = false; publishChoices()
             if !applyingSetup, let request = pendingLayouts.take() { tileNow(displayID: request.displayID) }
             if displayReflowPending && NSEvent.pressedMouseButtons & 1 == 0 { scheduleReflow() }
             if pendingMembershipCheck { pendingMembershipCheck = false; checkWindowMembership() }
@@ -544,7 +539,7 @@ private struct TilingDeskKey: Hashable {
                     return stack.compactMap { reference in eligible.first(where: { $0.reference == reference }).map { .init(window: $0, frame: frames[tile]) } }
                 }
                 if let focusOriginal, let placement = placements.firstIndex(where: { $0.window.reference == focusOriginal.0 }) {
-                    placements[placement] = .init(window: placements[placement].window, frame: TilingGeometry.workArea(in: screen.visibleFrame, settings: settings).insetBy(dx: settings.gap, dy: settings.gap))
+                    placements[placement] = .init(window: placements[placement].window, frame: TilingGeometry.workArea(in: screen.visibleFrame).insetBy(dx: settings.gap, dy: settings.gap))
                 }
                 let previousMinimums = arranger.learnedMinimums
                 let result = await arranger.placeForTiling(placements, token: token)
@@ -724,7 +719,7 @@ private struct TilingDeskKey: Hashable {
         if focusOriginal?.0 != reference { exitFocus() }
         let token = contextToken
         Task { await arranger.raiseForTiling(window, token: token) }; previousReference = focusedReference; focusedReference = reference
-        publishChoices(); updateOverlays()
+        publishChoices()
     }
     func cycleStack(tile: Int, displayID: String, forward: Bool = true) {
         guard displayLayoutReady() else { return }
@@ -800,7 +795,7 @@ private struct TilingDeskKey: Hashable {
     }
     func toggleFocus() {
         invalidateSetupCapture()
-        if focusActive { exitFocus(); updateOverlays(); return }
+        if focusActive { exitFocus(); return }
         let token = contextToken
         Task { await refreshSnapshot(); guard !token.isCancelled else { return }; await enterFocus(token: token) }
     }
@@ -809,12 +804,12 @@ private struct TilingDeskKey: Hashable {
         guard let reference = focusedReference, let window = currentWindows.first(where: { $0.reference == reference }), let id = displayID(for: window), let screen = DisplayChoice.screen(id: id) else { status = "Activate a regular app window to focus it."; return }
         focusOriginal = (reference, window.frame)
         let settings = settings(for: id)
-        let target = TilingGeometry.workArea(in: screen.visibleFrame, settings: settings).insetBy(dx: settings.gap, dy: settings.gap)
+        let target = TilingGeometry.workArea(in: screen.visibleFrame).insetBy(dx: settings.gap, dy: settings.gap)
         let result = await arranger.placeForTiling([.init(window: window, frame: target)], captureUndo: false, token: token)
         guard !token.isCancelled else { return }
         guard result.succeeded else { focusOriginal = nil; status = result.message; return }
         rememberPlacedFrames(result, placements: [.init(window: window, frame: target)]); focusActive = true; await arranger.raiseForTiling(window, token: token)
-        await refreshSnapshot(); updateOverlays()
+        await refreshSnapshot()
     }
     func exitFocus() {
         if let original = focusOriginal {
@@ -832,26 +827,7 @@ private struct TilingDeskKey: Hashable {
         discardFocus()
     }
     private func discardFocus() {
-        focusOriginal = nil; focusActive = false; cleanSpaceActive = false; overlays.hideCleanSpace()
-    }
-    func toggleNoPeek() {
-        if preferences.noPeek { preferences.noPeek = false; updateOverlays(); return }
-        let token = contextToken
-        Task {
-            await refreshSnapshot()
-            guard !token.isCancelled else { return }
-            preferences.noPeek = true; updateOverlays()
-        }
-    }
-    func cleanSpace() {
-        invalidateSetupCapture()
-        if cleanSpaceActive { exitFocus(); updateOverlays(); return }
-        let token = contextToken
-        Task {
-            if !focusActive { await refreshSnapshot(); guard !token.isCancelled else { return }; await enterFocus(token: token) }
-            guard focusActive, !token.isCancelled else { return }
-            cleanSpaceActive = true; updateOverlays()
-        }
+        focusOriginal = nil; focusActive = false
     }
     func showTabView(holdingShortcut: Bool = false) {
         let token = contextToken
@@ -875,14 +851,6 @@ private struct TilingDeskKey: Hashable {
             self?.tabViewVisible = false; self?.overlays.hideTabView(); self?.focusWindow(reference: reference)
         }, cancel: { [weak self] in self?.tabViewVisible = false; self?.overlays.hideTabView() })
     }
-    func updateOverlays() {
-        guard !capturingSetup, displayTransition.settlesAt == nil else { overlays.hideAll(); return }
-        guard monitoring, !stageManagerActive, toolsActive || focusActive || preferences.noPeek || cleanSpaceActive else { overlays.hideAll(); return }
-        var appearance = preferences
-        if !running { appearance.highlight = .none; appearance.quickActions = false }
-        overlays.update(windows: currentWindows, assignments: assignments, focused: focusedReference, preferences: appearance, cleanSpace: cleanSpaceActive, controller: self)
-    }
-
     private func scheduleReflow() {
         guard displayTransition.settlesAt == nil else { return }
         switch TilingReflowScheduling.forced(running: running, applyingSetup: applyingSetup, busy: busy, alreadyQueued: reflowQueued) {
@@ -897,7 +865,7 @@ private struct TilingDeskKey: Hashable {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }; self.reflowQueued = false
             guard self.running else { return }
-            if self.stageManagerActive { self.status = "Tiling is paused while Stage Manager is on."; self.overlays.hideAll(); return }
+            if self.stageManagerActive { self.status = "Tiling is paused while Stage Manager is on."; self.overlays.hideTabView(); return }
             self.tileNow()
         }
     }
@@ -915,10 +883,9 @@ private struct TilingDeskKey: Hashable {
         cancelInFlight()
         cancelSetup()
         discardFocus()
-        pointerTimer?.invalidate()
         expectedFrames.removeAll()
         displayReflowPending = false
-        overlays.hideAll()
+        overlays.hideTabView()
         if running { status = "Waiting for your displays to settle…" }
 
         displaySettleTask?.cancel()
@@ -972,7 +939,6 @@ private struct TilingDeskKey: Hashable {
         if command == .toggleTiling { setEnabled(!preferences.enabled); return }
         if command == .undo { undo(); return }
         if command == .tabView { if tabViewVisible { overlays.advanceTabView() } else { showTabView(holdingShortcut: true) }; return }
-        if command == .noPeek { toggleNoPeek(); return }
         let token = contextToken
         Task { await refreshSnapshot(); guard !token.isCancelled, displayLayoutReady() else { return }; performCurrent(command) }
     }
@@ -980,7 +946,6 @@ private struct TilingDeskKey: Hashable {
         switch command {
         case .retile: exitFocus(); tileNow()
         case .focus: toggleFocus()
-        case .cleanSpace: cleanSpace()
         case .primary: if let reference = focusedReference { promote(reference: reference) }
         case .toggleFloat: if let reference = focusedReference { floatWindow(reference: reference) }
         case .alwaysFloat: if let path = activeAppPath { toggleApp(path: path) }
@@ -1060,7 +1025,7 @@ extension TilingController {
                     if notification.name == NSWorkspace.activeSpaceDidChangeNotification {
                         guard self.displayLayoutReady() else { return }
                         self.cancelInFlight(preservingCapture: true); self.cancelSetup(preservingCapture: true); self.discardFocus(); self.synchronizeDesks(); self.expectedFrames.removeAll()
-                        self.overlays.hideAll(); self.onManualMovement?()
+                        self.overlays.hideTabView(); self.onManualMovement?()
                         self.observeWindows()
                         if self.capturingSetup { self.captureReadFailures = 0; self.applyingSetup = true; self.scheduleCaptureStep() }
                         else { self.scheduleReflow() }
@@ -1078,14 +1043,14 @@ extension TilingController {
                 guard let self, !self.busy else { return }
                 Task {
                     await self.refreshSnapshot()
-                    self.publishChoices(); self.updateOverlays()
+                    self.publishChoices()
                 }
             }
         })
         workspaceObservers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.cancelInFlight(); self.cancelSetup(); self.discardFocus(); self.overlays.hideAll()
+                self.cancelInFlight(); self.cancelSetup(); self.discardFocus(); self.overlays.hideTabView()
                 self.expectedFrames.removeAll()
                 self.displaySettleTask?.cancel(); self.displaySettleTask = nil
                 self.displayTransition.cancel(); self.displayReflowPending = false
@@ -1094,7 +1059,7 @@ extension TilingController {
         screenObservers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.observeDisplayChange() }
         })
-        let mouseMask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .mouseMoved, .flagsChanged]
+        let mouseMask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .flagsChanged]
         globalMouse = NSEvent.addGlobalMonitorForEvents(matching: mouseMask) { [weak self] event in self?.handlePointer(event, ownInterface: false) }
         localMouse = NSEvent.addLocalMonitorForEvents(matching: mouseMask) { [weak self] event in self?.handlePointer(event, ownInterface: true); return event }
         observeWindows()
@@ -1106,7 +1071,7 @@ extension TilingController {
         observation?.stop(); observation = nil
         if let globalMouse { NSEvent.removeMonitor(globalMouse) }; globalMouse = nil
         if let localMouse { NSEvent.removeMonitor(localMouse) }; localMouse = nil
-        pointerTimer?.invalidate(); pointerTimer = nil; invalidatePointerCapture()
+        invalidatePointerCapture()
     }
 
     private func observeWindows() {
@@ -1147,7 +1112,7 @@ extension TilingController {
         if notification == kAXFocusedWindowChangedNotification {
             if let reference, !currentWindows.contains(where: { $0.reference == reference }) { checkWindowMembership(); return }
             updateActiveWindow(reference: reference)
-            publishChoices(); updateOverlays(); return
+            publishChoices(); return
         }
         if notification == kAXMovedNotification || notification == kAXResizedNotification {
             guard !displayReflowPending, NSEvent.pressedMouseButtons == 0 else { return }
@@ -1187,18 +1152,14 @@ extension TilingController {
             return
         }
         if ownInterface {
-            pointerTimer?.invalidate()
             if event.type == .leftMouseDown { _ = pointerCapture.begin(ownInterface: true); dragSource = nil }
             else if event.type == .leftMouseUp { invalidatePointerCapture() }
             return
         }
         let point = NSEvent.mouseLocation
         if event.type == .leftMouseDown {
-            pointerTimer?.invalidate()
-            if overlays.quickActionsContain(point) { dragSource = nil; return }
             if undoRequests == 0 { interruption.pressed(running: running, applyingSetup: applyingSetup, busy: busy, queued: reflowQueued || !pendingLayouts.isEmpty) }
             cancelInFlight(preservingCapture: true)
-            overlays.hideQuickActions()
             // Cancellation may still be restoring the old atomic pass. Let
             // this native gesture proceed without interpreting those frames.
             guard displayTransition.settlesAt == nil, !displayReflowPending,
@@ -1239,32 +1200,6 @@ extension TilingController {
             }
             return
         }
-        if !capturingSetup && displayTransition.settlesAt == nil && !displayReflowPending &&
-            event.type == .mouseMoved && NSEvent.pressedMouseButtons == 0 && (preferences.quickActions || preferences.focusFollowsMouse) {
-            pointerTimer?.invalidate()
-            pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.running, self.displayTransition.settlesAt == nil, !self.displayReflowPending,
-                          !self.stageManagerActive, NSEvent.pressedMouseButtons == 0 else { return }
-                    let point = NSEvent.mouseLocation
-                    if self.overlays.quickActionsContain(point) { return }
-                    self.overlays.hideQuickActions()
-                    let token = self.contextToken
-                    let pointerGeneration = self.pointerCapture.generation
-                    Task {
-                        let topmost = await self.arranger.topmostReferenceForTiling(at: point)
-                        guard !token.isCancelled, self.displayTransition.settlesAt == nil, !self.displayReflowPending,
-                              self.pointerCapture.isCurrent(pointerGeneration), self.running, !self.busy, NSEvent.pressedMouseButtons == 0,
-                              hypot(NSEvent.mouseLocation.x - point.x, NSEvent.mouseLocation.y - point.y) <= 2,
-                              let topmost, let window = self.currentWindows.first(where: { $0.reference == topmost }) else { return }
-                        let fronts = Set(self.assignments.values.flatMap(\.visible))
-                        guard fronts.contains(topmost) || topmost == self.focusedReference else { return }
-                        if self.preferences.focusFollowsMouse && window.reference != self.focusedReference { self.focusWindow(reference: window.reference) }
-                        if self.preferences.quickActions && point.y > window.frame.maxY - 38 { self.overlays.showQuickActions(window: window, controller: self) }
-                    }
-                }
-            }
-        }
     }
     private func finishWindowDrag(source: (WindowReference, CGPoint, Bool, Bool), window: WindowArranger.Window, point: CGPoint, actual: CGRect) {
         guard displayLayoutReady() else { return }
@@ -1292,7 +1227,7 @@ extension TilingController {
             // shared split changes proportions; outside edges return to the grid.
             if assignments[originalID]?.tile(for: window.reference) == 0 {
                 var value = settings(for: originalID)
-                let area = TilingGeometry.workArea(in: screen.visibleFrame, settings: value).insetBy(dx: value.gap, dy: value.gap)
+                let area = TilingGeometry.workArea(in: screen.visibleFrame).insetBy(dx: value.gap, dy: value.gap)
                 let vertical = value.layout == .rows || screen.frame.height > screen.frame.width
                 let changed = vertical ? abs(actual.height - window.frame.height) : abs(actual.width - window.frame.width)
                 let count = assignments[originalID]?.stacks.count ?? 1
@@ -1371,7 +1306,7 @@ extension TilingController {
         captureSession = TilingSetupCaptureSession(setup: original, catalog: catalog, baseline: baseline)
         captureStepBusy = false; captureReadFailures = 0; captureDesks.removeAll(); captureOmissions.removeAll()
         capturingSetup = true; applyingSetup = true
-        pointerTimer?.invalidate(); overlays.hideAll(); shortcuts.stop()
+        overlays.hideTabView(); shortcuts.stop()
         onCaptureSessionChanged?(true)
         publishCaptureProgress()
         scheduleCaptureStep()
@@ -1521,7 +1456,7 @@ extension TilingController {
         membership.commit(membershipSnapshot(windows.filter { selected.contains($0.reference) }), displays: Set(catalog.displays.map(\.id)))
         captureSession = nil; capturingSetup = false; applyingSetup = false; captureStepBusy = false; setupCaptureProgress = []
         captureDesks.removeAll(); captureOmissions.removeAll(); onCaptureSessionChanged?(false)
-        publishChoices(); updateShortcuts(); updateOverlays()
+        publishChoices(); updateShortcuts()
         status = "\(setup.name) saved: \(count) windows across \(session.total) verified desktops on \(catalog.displays.count) displays." + (omitted > 0 ? " \(omitted) excluded, hidden or new windows were left out." : "")
         if running { checkWindowMembership() }
     }
@@ -1659,7 +1594,7 @@ extension TilingController {
         }
         capturedSetups[setup.id] = references
         commitUndoBaseline()
-        currentWindows = await arranger.scanForTiling(); publishChoices(); updateOverlays()
+        currentWindows = await arranger.scanForTiling(); publishChoices()
         status = "\(setup.name) is on screen. Other apps are hidden; none were quit. Undo restores window positions."
         return true
     }
@@ -1730,7 +1665,7 @@ extension TilingController {
         let scanned = Set(windows.map(\.reference))
         membership.commit(membershipSnapshot(currentWindows.filter { scanned.contains($0.reference) }), displays: Set(sections.map { $0.display.id }))
         if running && membership.needsReflow(membershipSnapshot(currentWindows)) { pendingMembershipCheck = true }
-        publishChoices(); updateOverlays()
+        publishChoices()
         status = "\(setup.name) restored on \(sections.count) visible desktops. Visit another desktop and open it there to restore that desktop. Other windows stay floating."
         return true
     }

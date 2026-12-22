@@ -14,8 +14,7 @@ func tilingFramesStayInsideUsableDisplayWithoutOverlap(layout: TilingLayout) {
         for count in 1...5 {
             var settings = TilingScreenSettings()
             settings.layout = layout; settings.capacity = count; settings.gap = 16; settings.mainShare = 0.6
-            settings.reservedEdge = .left; settings.reservedSpace = 90
-            let area = TilingGeometry.workArea(in: display, settings: settings)
+            let area = TilingGeometry.workArea(in: display)
             let frames = TilingGeometry.frames(in: display, settings: settings, count: count)
             #expect(frames.count == min(count, TilingGeometry.maxCapacity(in: display, layout: layout)))
             #expect(frames.allSatisfy { area.contains($0) && $0.width > 0 && $0.height > 0 })
@@ -79,25 +78,9 @@ func tilingFramesStayInsideUsableDisplayWithoutOverlap(layout: TilingLayout) {
     #expect(columns.allSatisfy { $0.width == portrait.width - 16 })
 }
 
-@Test func reservedEdgesRespectAppKitCoordinatesAndClampToUsableSpace() {
-    let frame = CGRect(x: -1600, y: -200, width: 1600, height: 1000)
-    var settings = TilingScreenSettings()
-    settings.reservedSpace = 100
-    for edge in TilingReservedEdge.allCases {
-        settings.reservedEdge = edge
-        let area = TilingGeometry.workArea(in: frame, settings: settings)
-        switch edge {
-        case .none: #expect(area == frame)
-        case .left: #expect(area.minX == frame.minX + 100 && area.maxX == frame.maxX)
-        case .right: #expect(area.maxX == frame.maxX - 100 && area.minX == frame.minX)
-        case .top: #expect(area.maxY == frame.maxY - 100 && area.minY == frame.minY)
-        case .bottom: #expect(area.minY == frame.minY + 100 && area.maxY == frame.maxY)
-        }
-    }
-    settings.reservedSpace = 10000
-    let small = CGRect(x: 0, y: 0, width: 200, height: 100)
-    #expect(TilingGeometry.workArea(in: small, settings: settings).height == 50)
-    #expect(TilingGeometry.frames(in: .zero, settings: settings, count: 3).isEmpty)
+@Test func emptyDisplaysProduceNoTiles() {
+    #expect(TilingGeometry.workArea(in: tilingLandscape) == tilingLandscape)
+    #expect(TilingGeometry.frames(in: .zero, settings: TilingScreenSettings(), count: 3).isEmpty)
 }
 
 @Test func directionalNeighborsFollowVisualPositionRatherThanClockwiseIndex() {
@@ -115,41 +98,35 @@ func tilingFramesStayInsideUsableDisplayWithoutOverlap(layout: TilingLayout) {
 @Test func tilingPreferencesReadOlderAndMalformedFieldsWithoutEnablingTools() throws {
     let old = try JSONDecoder().decode(TilingPreferences.self, from: Data("{}".utf8))
     #expect(!old.enabled)
-    #expect(old.stackOverflow && old.quickActions && old.keyboardEnabled)
-    #expect(!old.focusFollowsMouse && !old.noPeek)
-    #expect(old.borderWidth == 3 && old.dimAmount == 0.5 && old.blurInactive)
-    #expect(old.cleanSpaceColor == .graphite && old.crossDisplayOverflow == .swap)
-    let json = #"{"enabled":"yes","highlight":"futureStyle","screens":{"screen":{"layout":"newLayout","capacity":30,"gap":-8,"mainShare":0.99,"reservedSpace":5000}},"excludedApps":["/Applications/Notes.app","/Applications/Notes.app","relative.app"]}"#
+    #expect(old.stackOverflow && old.keyboardEnabled && old.crossDisplayOverflow == .swap)
+    let json = #"{"enabled":"yes","screens":{"screen":{"layout":"newLayout","capacity":30,"gap":-8,"mainShare":0.99}},"excludedApps":["/Applications/Notes.app","/Applications/Notes.app","relative.app"]}"#
     let decoded = try JSONDecoder().decode(TilingPreferences.self, from: Data(json.utf8))
-    #expect(!decoded.enabled && decoded.highlight == .active)
+    #expect(!decoded.enabled)
     #expect(decoded.screens["screen"]?.layout == .grid)
     #expect(decoded.screens["screen"]?.capacity == 5)
     #expect(decoded.screens["screen"]?.gap == 0)
     #expect(decoded.screens["screen"]?.mainShare == 0.75)
-    #expect(decoded.screens["screen"]?.reservedSpace == 300)
     #expect(decoded.excludedApps == ["/Applications/Notes.app"])
 }
 
-@Test func tilingAppearancePreferencesClampCorruptionAndRoundTrip() throws {
-    let json = #"{"borderWidth":200,"dimAmount":-1,"blurInactive":false,"cleanSpaceColor":"futureColor","crossDisplayOverflow":"futureMode"}"#
+// Settings saved by 0.7.4 and earlier include features that were removed.
+@Test func settingsForRemovedFeaturesAreIgnoredAndNotSavedAgain() throws {
+    let json = #"{"enabled":true,"stackOverflow":false,"noPeek":true,"quickActions":true,"focusFollowsMouse":true,"highlight":"glow","highlightColor":"pink","borderWidth":6,"dimAmount":0.4,"blurInactive":false,"cleanSpaceColor":"mist","crossDisplayOverflow":"stack","screens":{"screen":{"layout":"side","capacity":4,"gap":12,"mainShare":0.6,"reservedEdge":"left","reservedSpace":80}}}"#
     let decoded = try JSONDecoder().decode(TilingPreferences.self, from: Data(json.utf8))
-    #expect(decoded.borderWidth == 6 && decoded.dimAmount == 0.1)
-    #expect(!decoded.blurInactive && decoded.cleanSpaceColor == .graphite && decoded.crossDisplayOverflow == .swap)
-    var settings = TilingPreferences()
-    settings.borderWidth = .nan; settings.dimAmount = .infinity
-    #expect(settings.validated.borderWidth == 3 && settings.validated.dimAmount == 0.5)
-    settings = settings.validated
-    settings.cleanSpaceColor = .mist; settings.crossDisplayOverflow = .stack
-    #expect(try JSONDecoder().decode(TilingPreferences.self, from: JSONEncoder().encode(settings)) == settings)
+    #expect(decoded.enabled && !decoded.stackOverflow && decoded.crossDisplayOverflow == .stack)
+    var settings = TilingScreenSettings()
+    settings.layout = .side; settings.capacity = 4; settings.gap = 12; settings.mainShare = 0.6
+    #expect(decoded.screens["screen"] == settings)
+    let saved = String(decoding: try JSONEncoder().encode(decoded), as: UTF8.self)
+    #expect(!["noPeek", "highlight", "reserved", "quickActions", "cleanSpace"].contains { saved.contains($0) })
 }
 
 @Test func tilingSettingsRoundTripPerStableDisplayWithoutWindowData() throws {
     var preferences = TilingPreferences()
     var settings = TilingScreenSettings()
     settings.layout = .side; settings.capacity = 4; settings.mainShare = 0.6
-    settings.reservedEdge = .right; settings.reservedSpace = 80
     preferences.screens["stable-display-uuid"] = settings
-    preferences.enabled = true; preferences.highlight = .glow
+    preferences.enabled = true
     let name = "DeskWispTilingTests.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: name)!
     defer { defaults.removePersistentDomain(forName: name) }
@@ -304,14 +281,13 @@ private func tilingWindow(_ id: UInt32, pid: Int32 = 77) -> WindowReference { Wi
     }
 }
 
-@Test func minimumFittingRejectsInvalidMinimumsAndRespectsReservedEdge() throws {
+@Test func minimumFittingRejectsInvalidMinimums() throws {
     var settings = TilingScreenSettings()
     settings.layout = .grid; settings.capacity = 4
-    settings.reservedEdge = .left; settings.reservedSpace = 80
     let minimums = [CGSize(width: 1050, height: 600), CGSize(width: 500, height: 600),
                     CGSize(width: 500, height: 300), CGSize(width: 1050, height: 300)]
     let fitted = try #require(TilingGeometry.fittedFrames(in: tilingLandscape, settings: settings, minimums: minimums))
-    #expect(fitted[0].minX == tilingLandscape.minX + 80 + 8)
+    #expect(fitted[0].minX == tilingLandscape.minX + 8)
     #expect(fitted[0].height >= 600 && fitted[1].height >= 600)
     #expect(fitted[0].minY == fitted[1].minY)
     #expect(fitted[2].maxY == fitted[3].maxY)

@@ -8,32 +8,6 @@ enum TilingLayout: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum TilingReservedEdge: String, Codable, CaseIterable, Identifiable {
-    case none, left, right, top, bottom
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-}
-
-enum TilingHighlight: String, Codable, CaseIterable, Identifiable {
-    case none, active, all, glow
-    var id: String { rawValue }
-    var title: String {
-        switch self { case .none: "None"; case .active: "Active border"; case .all: "All borders"; case .glow: "Glow" }
-    }
-}
-
-enum TilingColor: String, Codable, CaseIterable, Identifiable {
-    case teal, purple, pink, orange, green, graphite
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-}
-
-enum TilingCleanSpaceColor: String, Codable, CaseIterable, Identifiable {
-    case graphite, mist, stone
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-}
-
 enum TilingCrossDisplayOverflow: String, Codable, CaseIterable, Identifiable {
     case swap, stack
     var id: String { rawValue }
@@ -57,29 +31,24 @@ struct TilingScreenSettings: Codable, Equatable {
     var capacity = 3
     var gap = 8.0
     var mainShare = 0.5
-    var reservedEdge = TilingReservedEdge.none
-    var reservedSpace = 0.0
 
     var validated: Self {
         var value = self
         value.capacity = min(5, max(1, capacity))
         value.gap = gap.isFinite ? min(32, max(0, gap)) : 8
         value.mainShare = mainShare.isFinite ? min(0.75, max(0.25, mainShare)) : 0.5
-        value.reservedSpace = reservedSpace.isFinite ? min(300, max(0, reservedSpace)) : 0
         return value
     }
 }
 
 extension TilingScreenSettings {
-    private enum CodingKeys: String, CodingKey { case layout, capacity, gap, mainShare, reservedEdge, reservedSpace }
+    private enum CodingKeys: String, CodingKey { case layout, capacity, gap, mainShare }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         layout = (try? values.decode(TilingLayout.self, forKey: .layout)) ?? .grid
         capacity = (try? values.decode(Int.self, forKey: .capacity)) ?? 3
         gap = (try? values.decode(Double.self, forKey: .gap)) ?? 8
         mainShare = (try? values.decode(Double.self, forKey: .mainShare)) ?? 0.5
-        reservedEdge = (try? values.decode(TilingReservedEdge.self, forKey: .reservedEdge)) ?? .none
-        reservedSpace = (try? values.decode(Double.self, forKey: .reservedSpace)) ?? 0
         self = validated
     }
 }
@@ -88,16 +57,7 @@ struct TilingPreferences: Codable, Equatable {
     var enabled = false
     var newWindows = TilingNewWindows.joinTiling
     var stackOverflow = true
-    var quickActions = true
-    var focusFollowsMouse = false
     var keyboardEnabled = true
-    var noPeek = false
-    var highlight = TilingHighlight.active
-    var highlightColor = TilingColor.teal
-    var borderWidth = 3.0
-    var dimAmount = 0.5
-    var blurInactive = true
-    var cleanSpaceColor = TilingCleanSpaceColor.graphite
     var crossDisplayOverflow = TilingCrossDisplayOverflow.swap
     var excludedApps: [String] = []
     var screens: [String: TilingScreenSettings] = [:]
@@ -111,8 +71,6 @@ struct TilingPreferences: Codable, Equatable {
     var validated: Self {
         var value = self
         value.screens = screens.mapValues(\.validated)
-        value.borderWidth = borderWidth.isFinite ? min(6, max(2, borderWidth)) : 3
-        value.dimAmount = dimAmount.isFinite ? min(0.9, max(0.1, dimAmount)) : 0.5
         var seen: Set<String> = []
         value.excludedApps = excludedApps.filter { $0.hasPrefix("/") && $0.hasSuffix(".app") && seen.insert($0).inserted }
         return value
@@ -121,24 +79,14 @@ struct TilingPreferences: Codable, Equatable {
 
 extension TilingPreferences {
     private enum CodingKeys: String, CodingKey {
-        case enabled, newWindows, stackOverflow, quickActions, focusFollowsMouse, keyboardEnabled, noPeek, highlight, highlightColor
-        case borderWidth, dimAmount, blurInactive, cleanSpaceColor, crossDisplayOverflow, excludedApps, screens
+        case enabled, newWindows, stackOverflow, keyboardEnabled, crossDisplayOverflow, excludedApps, screens
     }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         enabled = (try? values.decode(Bool.self, forKey: .enabled)) ?? false
         newWindows = (try? values.decode(TilingNewWindows.self, forKey: .newWindows)) ?? .joinTiling
         stackOverflow = (try? values.decode(Bool.self, forKey: .stackOverflow)) ?? true
-        quickActions = (try? values.decode(Bool.self, forKey: .quickActions)) ?? true
-        focusFollowsMouse = (try? values.decode(Bool.self, forKey: .focusFollowsMouse)) ?? false
         keyboardEnabled = (try? values.decode(Bool.self, forKey: .keyboardEnabled)) ?? true
-        noPeek = (try? values.decode(Bool.self, forKey: .noPeek)) ?? false
-        highlight = (try? values.decode(TilingHighlight.self, forKey: .highlight)) ?? .active
-        highlightColor = (try? values.decode(TilingColor.self, forKey: .highlightColor)) ?? .teal
-        borderWidth = (try? values.decode(Double.self, forKey: .borderWidth)) ?? 3
-        dimAmount = (try? values.decode(Double.self, forKey: .dimAmount)) ?? 0.5
-        blurInactive = (try? values.decode(Bool.self, forKey: .blurInactive)) ?? true
-        cleanSpaceColor = (try? values.decode(TilingCleanSpaceColor.self, forKey: .cleanSpaceColor)) ?? .graphite
         crossDisplayOverflow = (try? values.decode(TilingCrossDisplayOverflow.self, forKey: .crossDisplayOverflow)) ?? .swap
         excludedApps = (try? values.decode([String].self, forKey: .excludedApps)) ?? []
         screens = (try? values.decode([String: TilingScreenSettings].self, forKey: .screens)) ?? [:]
@@ -161,25 +109,16 @@ enum TilingGeometry {
         }
     }
 
-    static func workArea(in frame: CGRect, settings: TilingScreenSettings) -> CGRect {
+    static func workArea(in frame: CGRect) -> CGRect {
         guard frame.width > 0, frame.height > 0, frame.origin.x.isFinite, frame.origin.y.isFinite,
               frame.width.isFinite, frame.height.isFinite else { return .zero }
-        let settings = settings.validated
-        let horizontal = settings.reservedEdge == .left || settings.reservedEdge == .right
-        let space = min(settings.reservedSpace, (horizontal ? frame.width : frame.height) / 2)
-        switch settings.reservedEdge {
-        case .none: return frame
-        case .left: return CGRect(x: frame.minX + space, y: frame.minY, width: frame.width - space, height: frame.height)
-        case .right: return CGRect(x: frame.minX, y: frame.minY, width: frame.width - space, height: frame.height)
-        case .top: return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height - space)
-        case .bottom: return CGRect(x: frame.minX, y: frame.minY + space, width: frame.width, height: frame.height - space)
-        }
+        return frame
     }
 
     static func frames(in frame: CGRect, settings: TilingScreenSettings, count: Int) -> [CGRect] {
         guard count > 0 else { return [] }
         let settings = settings.validated
-        let area = workArea(in: frame, settings: settings)
+        let area = workArea(in: frame)
         guard area.width > 0, area.height > 0 else { return [] }
         let count = min(count, min(settings.capacity, maxCapacity(in: frame, layout: settings.layout)))
         let gap = min(CGFloat(settings.gap), min(area.width, area.height) / CGFloat(count + 1) / CGFloat(2))

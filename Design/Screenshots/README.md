@@ -1,22 +1,22 @@
 # DeskWisp showcase screenshots
 
-Thirty lossless PNGs, rendered at 2× directly from DeskWisp's native SwiftUI views on macOS 27. Layouts and Setups show 0.7.1, with Float-new-window controls, guided desktop visits, verified coverage and captured-window counts. Screenshots shows the 0.7.3 combined destination and pointer-display behavior. The menu retains its 0.6 baseline and the mouse, scrolling and Spaces views retain 0.5. Window content is exported without a desktop, cursor or title bar.
+Thirty lossless PNGs, rendered at 2× directly from DeskWisp's native SwiftUI views on macOS 27. Layouts and the tiling menu show 0.8; Setups shows 0.7.1, with Float-new-window controls, guided desktop visits, verified coverage and captured-window counts. Screenshots shows the 0.7.3 combined destination and pointer-display behavior. The menu retains its 0.6 baseline and the mouse, scrolling and Spaces views retain 0.5. Window content is exported without a desktop, cursor or title bar.
 
 These are native UI renders with isolated demo settings. “Active”, the saved desktop counts and capture progress are illustrative. The exporter does not start input handling, observe desktops, move windows, read saved preferences or request permission. No user window titles or document contents are read.
 
 | Screen | Size | Dark | Light |
 | --- | --- | --- | --- |
-| Window layouts · 0.7.1 | 2120 × 1740 | [PNG](deskwisp-01-window-layouts-dark@2x.png) | [PNG](deskwisp-01-window-layouts-light@2x.png) |
-| Window layouts, compact · 0.7.1 | 1880 × 1500 | [PNG](deskwisp-01-window-layouts-compact-dark@2x.png) | [PNG](deskwisp-01-window-layouts-compact-light@2x.png) |
+| Window layouts · 0.8 | 2120 × 1740 | [PNG](deskwisp-01-window-layouts-dark@2x.png) | [PNG](deskwisp-01-window-layouts-light@2x.png) |
+| Window layouts, compact · 0.8 | 1880 × 1500 | [PNG](deskwisp-01-window-layouts-compact-dark@2x.png) | [PNG](deskwisp-01-window-layouts-compact-light@2x.png) |
 | Setups · 0.7.1 | 2120 × 1740 | [PNG](deskwisp-06-window-setups-dark@2x.png) | [PNG](deskwisp-06-window-setups-light@2x.png) |
-| Floating new windows · 0.7.1 | 2120 × 1740 | [PNG](deskwisp-13-floating-windows-dark@2x.png) | [PNG](deskwisp-13-floating-windows-light@2x.png) |
-| Floating new windows, compact · 0.7.1 | 1880 × 1500 | [PNG](deskwisp-13-floating-windows-compact-dark@2x.png) | [PNG](deskwisp-13-floating-windows-compact-light@2x.png) |
+| Floating new windows · 0.8 | 2120 × 1740 | [PNG](deskwisp-13-floating-windows-dark@2x.png) | [PNG](deskwisp-13-floating-windows-light@2x.png) |
+| Floating new windows, compact · 0.8 | 1880 × 1500 | [PNG](deskwisp-13-floating-windows-compact-dark@2x.png) | [PNG](deskwisp-13-floating-windows-compact-light@2x.png) |
 | All-desktop setup · 0.7.1 | 2120 × 1740 | [PNG](deskwisp-14-all-desktop-setup-dark@2x.png) | [PNG](deskwisp-14-all-desktop-setup-light@2x.png) |
 | All-desktop setup, compact · 0.7.1 | 1880 × 1500 | [PNG](deskwisp-14-all-desktop-setup-compact-dark@2x.png) | [PNG](deskwisp-14-all-desktop-setup-compact-light@2x.png) |
 | Saved desktop details · 0.7.1 | 1680 × 2160 | [PNG](deskwisp-15-saved-desktops-dark@2x.png) | [PNG](deskwisp-15-saved-desktops-light@2x.png) |
 | Capture progress · 0.7.1 | 2120 × 1740 | [PNG](deskwisp-16-setup-capture-dark@2x.png) | [PNG](deskwisp-16-setup-capture-light@2x.png) |
 | Capture progress, compact · 0.7.1 | 1880 × 1500 | [PNG](deskwisp-16-setup-capture-compact-dark@2x.png) | [PNG](deskwisp-16-setup-capture-compact-light@2x.png) |
-| Tiling menu · 0.6 | 680 × 1300 | [PNG](deskwisp-09-tiling-menu-dark@2x.png) | [PNG](deskwisp-09-tiling-menu-light@2x.png) |
+| Tiling menu · 0.8 | 680 × 1300 | [PNG](deskwisp-09-tiling-menu-dark@2x.png) | [PNG](deskwisp-09-tiling-menu-light@2x.png) |
 | Mouse buttons · 0.5 | 2240 × 1520 | [PNG](deskwisp-02-mouse-buttons-dark@2x.png) | [PNG](deskwisp-02-mouse-buttons-light@2x.png) |
 | Scrolling · 0.5 | 2240 × 1960 | [PNG](deskwisp-03-scrolling-dark@2x.png) | [PNG](deskwisp-03-scrolling-light@2x.png) |
 | Instant Spaces · 0.5 | 2240 × 1520 | [PNG](deskwisp-04-instant-spaces-dark@2x.png) | [PNG](deskwisp-04-instant-spaces-light@2x.png) |

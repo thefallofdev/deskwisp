@@ -4,7 +4,7 @@ import Carbon
 enum TilingCommand: String, Codable, CaseIterable, Identifiable {
     case toggleTiling, retile, primary, swapLeft, swapRight, swapUp, swapDown
     case nextWindow, previousWindow, nextStack, previousStack
-    case grow, shrink, resetSize, toggleFloat, alwaysFloat, focus, noPeek, cleanSpace, tabView
+    case grow, shrink, resetSize, toggleFloat, alwaysFloat, focus, tabView
     case capacity1, capacity2, capacity3, capacity4, capacity5
     case undo // Last, so an existing custom shortcut keeps its keys.
 
@@ -29,8 +29,6 @@ enum TilingCommand: String, Codable, CaseIterable, Identifiable {
         case .toggleFloat: "Float or tile"
         case .alwaysFloat: "Always float this app"
         case .focus: "Focus mode"
-        case .noPeek: "No peek mode"
-        case .cleanSpace: "Clean Space"
         case .tabView: "Tab View"
         case .capacity1: "Tile 1 window"
         case .capacity2: "Tile up to 2 windows"
@@ -141,8 +139,6 @@ struct TilingShortcutBinding: Codable, Equatable, Identifiable {
         case .toggleFloat: key = 3
         case .alwaysFloat: key = 3; modifiers |= UInt32(shiftKey)
         case .focus: key = 6
-        case .noPeek: key = 2
-        case .cleanSpace: key = 35
         case .tabView: key = 48; modifiers = UInt32(optionKey)
         case .capacity1: key = 18; modifiers |= UInt32(cmdKey)
         case .capacity2: key = 19; modifiers |= UInt32(cmdKey)
@@ -213,6 +209,21 @@ struct TilingShortcutPreferences: Codable, Equatable {
     func save(to defaults: UserDefaults = .standard) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.key)
+    }
+}
+
+extension TilingShortcutPreferences {
+    private enum CodingKeys: String, CodingKey { case enabled, bindings }
+    // Saved settings can name commands this version no longer has. Skip those
+    // alone, so every other custom shortcut survives an update.
+    private struct SavedBinding: Decodable {
+        let value: TilingShortcutBinding?
+        init(from decoder: Decoder) throws { value = try? TilingShortcutBinding(from: decoder) }
+    }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try values.decode(Bool.self, forKey: .enabled)
+        bindings = try values.decode([SavedBinding].self, forKey: .bindings).compactMap(\.value)
     }
 }
 

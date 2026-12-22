@@ -76,3 +76,15 @@ import Cocoa
     #expect(Set(active).count == active.count)
     #expect(active.allSatisfy { $0.isValid })
 }
+
+@Test func shortcutsForRemovedCommandsDoNotResetTheOthers() throws {
+    let domain = "DeskWisp.TilingShortcutTests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: domain))
+    defer { defaults.removePersistentDomain(forName: domain) }
+    let json = #"{"enabled":true,"bindings":[{"command":"noPeek","shortcut":{"keyCode":2,"modifiers":6144}},{"command":"retile","shortcut":{"keyCode":40,"modifiers":6144}},{"command":"cleanSpace"},{"command":"focus"}]}"#
+    defaults.set(Data(json.utf8), forKey: TilingShortcutPreferences.key)
+    let restored = TilingShortcutPreferences.load(from: defaults)
+    #expect(restored.bindings.first { $0.command == .retile }?.shortcut == TilingShortcut(keyCode: 40, modifiers: 6144))
+    #expect(restored.bindings.first { $0.command == .focus }?.shortcut == nil)
+    #expect(restored.bindings.count == TilingCommand.allCases.count)
+}

@@ -1,5 +1,12 @@
 # DeskWisp validation
 
+## 0.8.0 — fewer extras, one-command install, 22 December 2026
+
+- Removed No peek, Clean Space, the hover bar, activate on hover, all window borders and styling, and the reserved screen edge. Pointer movement is no longer monitored.
+- All 162 local tests pass, including settings and custom shortcuts saved by earlier versions: removed features are ignored and other shortcuts are kept. The full app typecheck passes.
+- The Tiling page at normal and compact size and the menu-bar panel were inspected as native exports. The gallery images for those views are refreshed.
+- Not live-tested, as with 0.7.4: scrolling, mouse buttons, tiling, Undo and Setups need Device Control and physical input.
+
 ## 0.7.4 — reliability, 22 December 2026
 
 - All 161 local tests pass. New coverage: brief and repeated input interruptions, unconfirmed Space changes and the rest period, Back/Forward app matching, reopened and duplicate windows in Setups, a click during an automatic pass, and step-by-step Undo.

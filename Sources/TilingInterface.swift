@@ -37,7 +37,6 @@ struct TilingDisplaySelector: View {
 
 struct TilingSettingsView: View {
     @Bindable var model: AppModel
-    @ViewState private var showAppearance = false
     @ViewState private var showWindows = false
     @ViewState private var showShortcuts = false
     private var controller: TilingController { model.tiling }
@@ -155,84 +154,11 @@ struct TilingSettingsView: View {
                     }
                 }.padding(.top, 12)
             }.font(.system(size: 12, weight: .medium))
-            DisclosureGroup("Appearance & mouse", isExpanded: $showAppearance) {
-                appearanceSettings.padding(.top, 12)
-            }.font(.system(size: 12, weight: .medium))
             DisclosureGroup("Keyboard shortcuts", isExpanded: $showShortcuts) {
                 TilingShortcutGuide(controller: controller).padding(.top, 12)
             }.font(.system(size: 12, weight: .medium))
             Text("Each display remembers its own layout. Dialogs, hidden apps and full-screen windows stay out of the way. Pause stops automatic movement. Undo goes back one move.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var appearanceSettings: some View {
-        Card {
-            SettingRow(title: "Window highlight", note: "Make the active window easier to find.") {
-                Picker("Window highlight", selection: preferenceBinding(\.highlight)) {
-                    ForEach(TilingHighlight.allCases) { Text($0.title).tag($0) }
-                }.labelsHidden().frame(width: 165)
-            }
-            if controller.preferences.highlight != .none {
-                Divider().padding(.horizontal, 18)
-                SettingRow(title: "Border thickness", note: "Keep the highlight subtle or make it easier to see.") {
-                    HStack(spacing: 9) {
-                        Slider(value: preferenceBinding(\.borderWidth), in: 2...6, step: 1).frame(width: 110).accessibilityLabel("Border thickness")
-                        Text("\(Int(controller.preferences.borderWidth)) pt").font(.system(size: 11)).monospacedDigit().frame(width: 30)
-                    }
-                }
-            }
-            Divider().padding(.horizontal, 18)
-            SettingRow(title: "Highlight color", note: "A quiet accent around your windows.") {
-                HStack(spacing: 8) {
-                    ForEach(TilingColor.allCases) { color in
-                        Button { controller.preferences.highlightColor = color } label: {
-                            Circle().fill(color.color).frame(width: 18, height: 18)
-                                .padding(3)
-                                .overlay(Circle().strokeBorder(controller.preferences.highlightColor == color ? color.color : .clear, lineWidth: 1.5))
-                        }.buttonStyle(.plain).accessibilityLabel(color.title)
-                            .accessibilityAddTraits(controller.preferences.highlightColor == color ? .isSelected : [])
-                    }
-                }
-            }
-            Divider().padding(.horizontal, 18)
-            SettingRow(title: "No peek dimming", note: "How much to dim the other windows when No peek is on.") {
-                HStack(spacing: 9) {
-                    Slider(value: preferenceBinding(\.dimAmount), in: 0.1...0.9, step: 0.05).frame(width: 110).accessibilityLabel("No peek dimming")
-                    Text("\(Int((controller.preferences.dimAmount * 100).rounded()))%").font(.system(size: 11)).monospacedDigit().frame(width: 30)
-                }
-            }
-            Divider().padding(.horizontal, 18)
-            SettingRow(title: "Blur inactive windows", note: "Add a soft blur while No peek is on.") {
-                Toggle("Blur inactive windows", isOn: preferenceBinding(\.blurInactive)).labelsHidden().toggleStyle(.switch).controlSize(.small)
-            }
-            Divider().padding(.horizontal, 18)
-            SettingRow(title: "Clean Space background", note: "A calm background for one window, presentations and screen sharing.") {
-                Picker("Clean Space background", selection: preferenceBinding(\.cleanSpaceColor)) {
-                    ForEach(TilingCleanSpaceColor.allCases) { Text($0.title).tag($0) }
-                }.labelsHidden().frame(width: 165)
-            }
-            Divider().padding(.horizontal, 18)
-            SettingRow(title: "Quick actions above windows", note: "Hover near a tiled window’s top edge to focus, float, swap or move it.") {
-                Toggle("Quick actions above windows", isOn: preferenceBinding(\.quickActions)).labelsHidden().toggleStyle(.switch).controlSize(.small)
-            }
-            Divider().padding(.horizontal, 18)
-            SettingRow(title: "Activate windows on hover", note: "Bring a window forward when the pointer enters it.") {
-                Toggle("Activate windows on hover", isOn: preferenceBinding(\.focusFollowsMouse)).labelsHidden().toggleStyle(.switch).controlSize(.small)
-            }
-            Divider().padding(.horizontal, 18)
-            SettingRow(title: "Keep an edge clear", note: "Reserve room for another dock or desktop bar on this display.") {
-                Picker("Reserved screen edge", selection: screenBinding(\.reservedEdge)) {
-                    ForEach(TilingReservedEdge.allCases) { Text($0.title).tag($0) }
-                }.labelsHidden().frame(width: 105)
-            }
-            if settings.reservedEdge != .none {
-                HStack(spacing: 12) {
-                    Text("Reserved space").font(.system(size: 12))
-                    Slider(value: screenBinding(\.reservedSpace), in: 0...160, step: 4).accessibilityLabel("Reserved edge space")
-                    Text("\(Int(settings.reservedSpace)) pt").font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).frame(width: 45)
-                }.padding(.horizontal, 18).padding(.bottom, 17)
-            }
         }
     }
 
@@ -368,9 +294,7 @@ struct TilingQuickActions: View {
     var body: some View {
         HStack(spacing: compact ? 6 : 9) {
             action("Focus", symbol: "arrow.up.left.and.arrow.down.right", selected: controller.focusActive) { controller.toggleFocus() }
-            action("No peek", symbol: "eye.slash", selected: controller.preferences.noPeek) { controller.toggleNoPeek() }
             action("Tab View", symbol: "square.stack", selected: controller.tabViewVisible) { controller.showTabView() }
-            action("Clean Space", symbol: "sparkles", selected: controller.cleanSpaceActive) { controller.cleanSpace() }
         }
     }
     private func action(_ title: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -779,8 +703,7 @@ struct TilingMenuView: View {
             TilingCapacityPicker(settings: settings, screenFrame: frame, selection: binding(\.capacity), compact: true)
             HStack(spacing: 8) {
                 Button { controller.tileNow(displayID: model.targetDisplay) } label: { Label("Retile", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
-                Button { controller.preferences.highlight = controller.preferences.highlight == .none ? .active : .none } label: { Label("Borders", systemImage: "rectangle.dashed").frame(maxWidth: .infinity) }
-                Button { controller.preferences.focusFollowsMouse.toggle() } label: { Label("Hover", systemImage: "cursorarrow").frame(maxWidth: .infinity) }
+                Button { controller.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward").frame(maxWidth: .infinity) }.disabled(!controller.canUndo)
             }.font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.85).buttonStyle(QuietButtonStyle())
             TilingQuickActions(controller: controller, compact: true)
             if let path = controller.activeAppPath {
@@ -814,18 +737,5 @@ struct TilingMenuView: View {
             value[keyPath: key] = $0
             controller.updateSettings(value, for: model.targetDisplay)
         })
-    }
-}
-
-extension TilingColor {
-    var color: Color {
-        switch self {
-        case .teal: Design.accent
-        case .purple: Color.purple
-        case .pink: Color.pink
-        case .orange: Color.orange
-        case .green: Color.green
-        case .graphite: Color.gray
-        }
     }
 }

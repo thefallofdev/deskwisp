@@ -1,5 +1,7 @@
 # Shoji reference exploration
 
+> Since 0.8.0 DeskWisp no longer includes borders, glow, No peek, Clean Space, the hover bar, activate on hover or a reserved edge. Mentions below describe Shoji or earlier DeskWisp versions.
+
 Explored 4 November 2026. Reference release: Shoji 1.5 (3 November 2026).
 
 This is an independent behavior specification for DeskWisp's native window tools. It does not incorporate Shoji source code, branding, app icons, licensing, update service, website, or distribution claims.

@@ -1,6 +1,6 @@
 # DeskWisp
 
-A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.7.4, built for Apple Silicon and macOS 27.
+A native macOS toolkit for mouse controls, instant Spaces, screenshot shortcuts, and reusable window layouts. Development preview 0.8.0, built for Apple Silicon and macOS 27.
 
 Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (private).
 
@@ -13,7 +13,15 @@ Repository: [thefallofdev/deskwisp](https://github.com/thefallofdev/deskwisp) (p
 
 ## Start
 
-Open **DeskWisp.app** from this checkout; Spotlight may also list older builds and backups. Enable it in System Settings → Privacy & Security → **Device Control and Data Access**. Turn off Mac Mouse Fix and quit SpaceSnap / SpaceSnap Next, then click **Start tools**. DeskWisp checks for competing controllers before starting. Closing the window keeps the tools in the menu bar; Pause or Quit restores ordinary input.
+Install or update on any Apple silicon Mac with macOS 27:
+
+```sh
+zsh -c "$(gh api repos/thefallofdev/deskwisp/contents/install.sh -H 'Accept: application/vnd.github.raw')"
+```
+
+The repository is private, so the Mac needs the GitHub CLI once: `brew install gh && gh auth login`. The command installs the newest release in Applications, checks its checksum and signature, keeps your settings and opens it. `Tools/release.sh` publishes a new release from the merged `main` commit.
+
+To build from source instead, run `./build.sh`, then open **DeskWisp.app** from this checkout; Spotlight may also list older builds and backups. Enable it in System Settings → Privacy & Security → **Device Control and Data Access**. Turn off Mac Mouse Fix and quit SpaceSnap / SpaceSnap Next, then click **Start tools**. DeskWisp checks for competing controllers before starting. Closing the window keeps the tools in the menu bar; Pause or Quit restores ordinary input.
 
 The app starts paused on each launch. Mouse and scrolling settings from SpaceSnap Next are imported on first use. The scrolling engine starts at the recommended Smooth preset; mouse mappings and scrolling direction are preserved. Existing apps and their settings remain intact.
 
@@ -33,15 +41,15 @@ Browser profile menus, extension popups, dialogs and sheets keep their native fo
 
 The window list lets you activate a stack member, make it primary, float a window, move it to the next display or exclude its app. Command-drag swaps windows; Command–Option-drag joins a stack. Text selection and ordinary app gestures never count as a window drag. A same-display titlebar drag returns to its tile; changing the primary split takes effect on release. Main-window size shortcuts and shared minimum-size fitting handle further adjustments.
 
-**Focus** enlarges the active window. **No peek** dims other windows, with adjustable dim/blur. **Clean Space** adds a plain backdrop to the active display. **Tab View** switches between visible windows grouped by display. These are convenience presentation tools, not a verified screen-sharing privacy barrier.
+**Focus** enlarges the active window. **Tab View** switches between visible windows grouped by display. DeskWisp draws nothing else over your apps: no borders, dimming or hover controls.
 
 The menu-bar panel measures its size before opening and follows the monitor containing its icon. Its header stays reachable on short displays, with extra controls available by scrolling.
 
-Appearance controls include active/all borders or glow, color and thickness, hover actions, optional hover focus, and space reserved along a display edge. Learned application minimum sizes can be reviewed and forgotten. Windows that refuse a tile remain floating after the attempted transaction is rolled back.
+Learned application minimum sizes can be reviewed and forgotten. Windows that refuse a tile remain floating after the attempted transaction is rolled back.
 
 **Setups** guide you through the normal desktops across connected monitors. macOS exposes Accessibility windows on visible desktops, so visit each desktop using your usual shortcuts while DeskWisp stages its windows. The settings panel stays available across desktops during the guide; automatic window movement and tiling shortcuts are suspended, while mouse and Spaces controls remain available. Nothing is saved until every desktop is verified. No window titles or documents are saved.
 
-Keyboard settings record only while their control is focused. Defaults use **⌃⌥** plus arrows to swap, Return for primary, brackets for windows, backtick for stacks, Z / D / P for Focus / No peek / Clean Space, R to retile, U to undo and T to toggle tiling. **⌃⌥⌘1–5** changes capacity; **⌥Tab** opens Tab View. Each can change or turn off. Reserved Spaces, screenshots, duplicate bindings and enabled macOS shortcuts stay protected.
+Keyboard settings record only while their control is focused. Defaults use **⌃⌥** plus arrows to swap, Return for primary, brackets for windows, backtick for stacks, Z for Focus, R to retile, U to undo and T to toggle tiling. **⌃⌥⌘1–5** changes capacity; **⌥Tab** opens Tab View. Each can change or turn off. Reserved Spaces, screenshots, duplicate bindings and enabled macOS shortcuts stay protected.
 
 Window reads, observation and automatic moves run away from the input tap’s main run loop. Every placement checks exact visible window identities and known minimum sizes; cancellation is checked between application messages. The final preview has live coverage for tiling, stacks, focus, automatic window lifecycle changes and Undo on the owner’s Mac, and the user confirmed scrolling and Space shortcuts remain immediate. Broader app/device compatibility and physical docking still need verification.
 
