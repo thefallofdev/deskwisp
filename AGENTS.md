@@ -12,7 +12,7 @@ The project owner explicitly authorized routine GitHub work on 16 September 2026
 - Prefer squash merges, delete the merged task branch when safe, and synchronize the local default branch. Preserve unrelated user changes and work on other branches.
 - Ask only for a real blocker such as an authentication action the user must perform, an unresolved product decision, or a destructive action outside the requested scope. Routine PR and merge steps already have authorization.
 - Report the completed result with the PR or commit link and any material remaining limitation. Do not claim a merge or passing check until verified.
-- Keep the repository private unless the user requests a visibility change. Do not commit credentials, signing keys, local authentication state, personal documents, screen recordings, app bundles, or build caches.
+- The repository is public by the owner's choice (22 December 2026). Every commit, PR and release is public, so leave personal details about the owner out of them. Push only `main` and task branches made from it. Do not commit credentials, signing keys, local authentication state, personal documents, screen recordings, app bundles, or build caches.
 - GitHub CLI authentication uses the official device-code flow. Keep its credentials in the normal secure credential store, never in repository files or remote URLs.
 - If `gh` is not on PATH, check `git config --local --get deskwisp.githubCli` for this checkout's configured CLI path. Keep machine-specific paths in local Git configuration, not versioned files.
 
@@ -78,7 +78,7 @@ The native interpretation is documented in `Design/DESIGN-SYSTEM.md`. Imported s
 
 - `./build.sh` compiles and ad hoc signs `DeskWisp.app`; its self-test creates gesture data but posts no input.
 - `./test.sh` runs Swift Testing for exact modifier matching, scroll conservation/cancellation, layout geometry and saved settings. It supplies missing testing paths for macOS 27 beta Command Line Tools.
-- `Tools/release.sh` builds the merged `main` commit, requires a stable signing identity and publishes a GitHub release. `install.sh` installs the newest one with `curl`, or through a signed-in GitHub CLI while the repository is private. Keep app bundles in releases, never in Git, and never print or commit the signing identity.
+- `Tools/release.sh` builds the merged `main` commit, accepts only DeskWisp's own certificate, kept in the local `deskwisp-signing` keychain, and publishes a GitHub release. A personal certificate would publish the owner's name and email. `install.sh` installs the newest release with `curl`. Keep app bundles in releases, never in Git, and never print or commit the signing identity.
 - Test outputs belong in the ignored project-local `.build/` directory. GitHub Actions runs core tests and type-checks the complete native app; live macOS 27 checks remain separate.
 - Inspect the actual native UI in both ordinary and compact layout states after UI changes.
 - Live mouse, scroll and window tests need the GUI app's Device Control permission. A shell-launched permission check is not a reliable indication of the GUI app's grant.

@@ -11,8 +11,9 @@ version="$(/usr/bin/defaults read "$PWD/Info" CFBundleShortVersionString)"
 output=".build/release"
 rm -rf "$output"; mkdir -p "$output"
 ./build.sh "$output/DeskWisp.app"
-if /usr/bin/codesign -dv "$output/DeskWisp.app" 2>&1 | grep -q '^Signature=adhoc'; then
-    print -u2 "A release needs a stable signing identity, or updates lose Device Control."; exit 1
+# A personal certificate would show its owner's name and email in every download.
+if [[ "$(/usr/bin/codesign -dvv "$output/DeskWisp.app" 2>&1 | sed -n 's/^Authority=//p')" != "DeskWisp" ]]; then
+    print -u2 "Releases are signed only with DeskWisp's own certificate."; exit 1
 fi
 /usr/bin/codesign --verify --deep --strict "$output/DeskWisp.app"
 /usr/bin/ditto -c -k --keepParent "$output/DeskWisp.app" "$output/DeskWisp.zip"

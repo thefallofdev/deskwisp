@@ -109,3 +109,7 @@ cd deskwisp
 - Instant Spaces is adapted from noswoosh by Max Mathys, with techniques from iss by joshuarli and [InstantSpaceSwitcher](https://github.com/jurplel/InstantSpaceSwitcher) by jurplel. Their licenses are in [Licenses](Licenses).
 - The interface follows [Emil Kowalski’s design skills](https://github.com/emilkowalski/skills).
 - Shoji inspired the tiling workflow and Mac Mouse Fix set the bar for scrolling. DeskWisp contains no code from either and isn’t affiliated with them.
+
+## License
+
+[MIT](LICENSE). Code adapted from other projects keeps its own license, listed in [Licenses](Licenses).

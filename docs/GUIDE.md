@@ -64,7 +64,7 @@ There is no network code, analytics, key logging or screen capture. Settings and
 
 ## Building
 
-`./build.sh` compiles and signs `DeskWisp.app`; pass a path to build somewhere else. With an Apple Development or Developer ID identity on the Mac, macOS keeps the Device Control permission between builds. Without one, the build is signed ad hoc and macOS can ask again after each build. Choose an identity with `git config --local deskwisp.signingIdentity <hash>`.
+`./build.sh` compiles and signs `DeskWisp.app`; pass a path to build somewhere else. If the Mac has a signing certificate, such as Apple Development, macOS keeps the Device Control permission between builds. Without one, the build is signed ad hoc and macOS can ask again after each build. Choose an identity with `git config --local deskwisp.signingIdentity <hash>`.
 
 - `./test.sh` runs the unit tests.
 - `Tools/simulate-desks.sh` runs the real controller through docking, undocking, sleep and interruptions on a pretend Mac.

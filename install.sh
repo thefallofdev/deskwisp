@@ -16,15 +16,11 @@ personal="$HOME/Applications"
 
 fail() { print -u2 -- "DeskWisp was not installed. $1"; exit 1; }
 requirement() { /usr/bin/codesign -d -r- "$1" 2>/dev/null | sed -n 's/^designated => //p'; }
-adhoc() { /usr/bin/codesign -dv "$1" 2>&1 | grep -q '^Signature=adhoc'; }
 
-# While the repository is private, a signed-in GitHub CLI is used instead.
 download() {
     local file
     for file in DeskWisp.zip DeskWisp.zip.sha256; do
-        curl -fsSL --retry 2 -o "$work/$file" "$releases/$file" 2>/dev/null && continue
-        command -v gh >/dev/null && gh release download --repo "$repo" --pattern 'DeskWisp.zip*' --dir "$work" --clobber 2>/dev/null
-        return
+        curl -fsSL --retry 2 -o "$work/$file" "$releases/$file" 2>/dev/null || return 1
     done
 }
 
@@ -49,15 +45,15 @@ install_deskwisp() {
     download || fail "The download did not finish. Check your connection and try again."
     (cd "$work" && shasum -a 256 --check --status DeskWisp.zip.sha256) || fail "The download is damaged."
     /usr/bin/ditto -x -k "$work/DeskWisp.zip" "$work/new"
-    /usr/bin/codesign --verify --deep --strict -R="identifier \"$bundle\" and anchor apple generic" "$work/new/DeskWisp.app" 2>/dev/null \
+    /usr/bin/codesign --verify --deep --strict -R="identifier \"$bundle\" and certificate leaf[subject.CN] = \"DeskWisp\"" "$work/new/DeskWisp.app" 2>/dev/null \
         || fail "The app’s signature is not valid."
 
-    # Older builds were signed ad hoc. macOS keeps showing their permission as
-    # on although it no longer applies, so it is cleared once for the new one.
-    local clear_permission=0 copy
-    if [[ -z "$trial" && "$(requirement "$target")" != "$(requirement "$work/new/DeskWisp.app")" ]]; then
+    # macOS ties the permission to the signature. After a change it still shows
+    # the old one as on although it no longer applies, so it is cleared once.
+    local clear_permission=0 copy new="$(requirement "$work/new/DeskWisp.app")"
+    if [[ -z "$trial" && "$(requirement "$target")" != "$new" ]]; then
         for copy in "$target" ${(f)"$(mdfind "kMDItemCFBundleIdentifier == '$bundle'" 2>/dev/null)"}; do
-            [[ -d "$copy" ]] && adhoc "$copy" && clear_permission=1
+            [[ -d "$copy" && "$(requirement "$copy")" != "$new" ]] && clear_permission=1
         done
     fi
 
