@@ -6,14 +6,17 @@ The design applies principles from Emil Kowalski's public skill collection to a 
 
 | Element | Decision |
 | --- | --- |
-| Font | System font; 29 pt semibold page titles, 13 pt settings, 12 pt controls, 11 pt supporting information |
-| Navigation | 208 pt sidebar, stable positions, immediate page changes |
-| Surfaces | System adaptive window/control colours; 9% foreground borders; 13 pt card radius |
-| Accent | Muted teal, RGB 0.18 / 0.53 / 0.51; used for selection and meaningful action |
-| Spacing | 32 pt page margin; 18 pt setting padding; 17–22 pt group spacing |
-| Iconography | SF Symbols and the installed applications' own icons |
-| Motion | No page, shortcut, or Space animation added by this UI; press feedback is immediate and subtle |
-| Accessibility | Native controls, keyboard navigation, clear labels, reduced-motion-aware press feedback, system appearance |
+| Font | System font, 11–14 pt; weight before size |
+| Navigation | 188 pt sidebar with four pages; immediate page changes |
+| Surfaces | True black. Hairlines give structure, not shadows or lighter panels |
+| Accent | One near-white, `#dedee4`, for the selected or primary thing |
+| Colour | Status only: green working, amber needs you, blue in progress |
+| Rows | 29 pt in the panel, 43 pt in settings; grouped hairline lists, no boxes inside boxes |
+| Buttons | At most one filled button per screen |
+| Words | Sentence case, no slogans; a note only when the label is not enough |
+| Motion | 100–180 ms, never on Space switching, shortcuts or other repeated input |
+
+Tokens and controls live in `Sources/TilingStyle.swift`. The notes below record earlier versions where they differ.
 
 ## Component patterns
 

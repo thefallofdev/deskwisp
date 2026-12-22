@@ -5,16 +5,15 @@ import Observation
 // reads preferences, starts input handling, scans windows, or requests access.
 @MainActor @Observable final class AppModel {
     var preferences = Preferences()
-    var screenshotPreferences = ScreenshotPreferences(enabled: true)
-    var screenshotMessage = "Your screenshot shortcuts are ready."
-    var screenshotFilePreviewsReady = true
-    var canRestoreScreenshotSettings = true
     var active = true
     var trusted = true
     var conflicts: [String] = []
     var message = "Your tools are active"
-    var lastAction = "Your shortcuts are ready."
-    var layoutMode: LayoutPageMode = .tiling
+    var spacesResting = false
+    var startsAtLogin = true
+    var loginNeedsApproval = false
+    var loginNote = "Quiet in the menu bar, with your tools on."
+    var settingsMessage = ""
     var targetDisplay = "demo-external"
     var displays = [
         DisplayChoice(id: "demo-built-in", number: 1, name: "Built-in Retina Display",
@@ -24,14 +23,9 @@ import Observation
                       frame: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
                       visibleFrame: CGRect(x: 1512, y: 25, width: 2560, height: 1415))
     ]
-    var targetName: String { "Display 2 · External Display" }
-    let input = ShowcaseInput()
     let tiling = TilingController(arranger: WindowArranger(), monitoring: false)
 
     init() {
-        if let region = screenshotPreferences.bindings.firstIndex(where: { $0.kind == .region }) {
-            screenshotPreferences.bindings[region].output = .clipboardAndFile
-        }
         tiling.preferences.enabled = true
         tiling.running = true
         tiling.status = "Automatic tiling is on. Each display keeps its own layout."
@@ -40,8 +34,13 @@ import Observation
         tiling.windowChoices = [
             TiledWindowChoice(id: WindowReference(id: 1, pid: 1), name: "Terminal", path: "/System/Applications/Utilities/Terminal.app", displayID: "demo-external", tile: 0, stackCount: 1, isFloating: false),
             TiledWindowChoice(id: WindowReference(id: 2, pid: 2), name: "Calendar", path: "/System/Applications/Calendar.app", displayID: "demo-external", tile: 1, stackCount: 1, isFloating: false),
+            TiledWindowChoice(id: WindowReference(id: 5, pid: 5), name: "Safari", path: "/Applications/Safari.app", displayID: "demo-built-in", tile: 0, stackCount: 2, isFloating: false),
+            TiledWindowChoice(id: WindowReference(id: 6, pid: 6), name: "Safari", path: "/Applications/Safari.app", displayID: "demo-built-in", tile: 0, stackCount: 2, isFloating: false),
+            TiledWindowChoice(id: WindowReference(id: 7, pid: 7), name: "Music", path: "/System/Applications/Music.app", displayID: "demo-built-in", tile: 1, stackCount: 1, isFloating: false),
             TiledWindowChoice(id: WindowReference(id: 3, pid: 3), name: "Notes", path: "/System/Applications/Notes.app", displayID: "demo-external", tile: 2, stackCount: 1, isFloating: false)
         ]
+        tiling.preferences.screens = ["demo-external": TilingScreenSettings(layout: .side, capacity: 3, gap: 8, mainShare: 0.6), "demo-built-in": TilingScreenSettings(layout: .columns, capacity: 2, gap: 8, mainShare: 0.5)]
+        tiling.status = "Automatic tiling is on. Each display keeps its own layout."
         tiling.setups = [
             TilingSetup(name: "Daily desk", displays: [
                 TilingSetupDisplay(id: "demo-external", name: "External Display", settings: TilingScreenSettings(), tiles: [["/System/Applications/Utilities/Terminal.app"], ["/System/Applications/Calendar.app"], ["/System/Applications/Notes.app"]])
@@ -89,14 +88,8 @@ import Observation
     // controller. These signatures also catch drift in the view's dependencies.
     func toggleActive() {}
     func openPrivacy() {}
-    func identifyDisplays() {}
-    func setScreenshotControls(_ enabled: Bool) {}
-    func editScreenshotBinding(_ binding: ScreenshotBinding) {}
-    func recommendedScreenshots() {}
-    func restoreScreenshotSettings() {}
-    func useMacScreenshotDefaults() {}
-}
-
-struct ShowcaseInput {
-    func perform(_ action: MouseAction) -> Bool { false }
+    func setStartsAtLogin(_ enabled: Bool) {}
+    func openLoginItems() {}
+    func exportSettings() {}
+    func importSettings() {}
 }

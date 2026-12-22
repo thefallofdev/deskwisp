@@ -33,7 +33,7 @@ struct MouseBinding: Codable, Identifiable, Equatable {
     var button: Int
     var command: Bool
     var action: MouseAction
-    var label: String { (command ? "⌘  +  " : "") + (button == 3 ? "Middle click" : "Mouse \(button)") }
+    var label: String { (command ? "⌘ " : "") + (button == 3 ? "Middle click" : "Mouse \(button)") }
     static let defaults: [Self] = [
         .init(id: "cmd4", button: 4, command: true, action: .previousSpace),
         .init(id: "cmd5", button: 5, command: true, action: .nextSpace),

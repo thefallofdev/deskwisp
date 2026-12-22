@@ -53,3 +53,13 @@ struct TilingPopoverGeometryTests {
         #expect(size == TilingPopoverGeometry.maximumSize)
     }
 }
+
+@Test func panelStaysOnTheDisplayThatHoldsItsIcon() {
+    let visible = CGRect(x: -1280, y: -1048, width: 1280, height: 1000), size = CGSize(width: 340, height: 500)
+    for x in stride(from: -1290.0, through: 10, by: 65) {
+        let origin = TilingPopoverGeometry.origin(size: size, below: CGRect(x: x, y: -48, width: 24, height: 25), in: visible)
+        #expect(visible.contains(CGRect(origin: origin, size: size)))
+    }
+    let centred = TilingPopoverGeometry.origin(size: size, below: CGRect(x: -700, y: -48, width: 24, height: 25), in: visible)
+    #expect(centred.x + 170 == -688)
+}

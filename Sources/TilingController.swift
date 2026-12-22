@@ -107,7 +107,6 @@ private struct TilingDeskKey: Hashable {
     @ObservationIgnored private var applyingSetup = false
     @ObservationIgnored private var setupDesktopContext: [String: String]?
     @ObservationIgnored private var hiddenBySetup: Set<pid_t> = []
-    @ObservationIgnored private var screenshotBindings = ScreenshotBinding.defaults
     @ObservationIgnored private var capturedSetups: [UUID: [WindowReference]] = [:]
     @ObservationIgnored private var capturedDesktopSetups: [UUID: [String: [WindowReference]]] = [:]
     @ObservationIgnored private var captureGeneration = UUID()
@@ -203,8 +202,8 @@ private struct TilingDeskKey: Hashable {
     }
     func windows(for displayID: String) -> [TiledWindowChoice] { windowChoices.filter { $0.displayID == displayID } }
     func setShortcut(_ shortcut: TilingShortcut?, for command: TilingCommand) {
-        if let problem = shortcutPreferences.problem(for: shortcut, replacing: command, screenshotBindings: screenshotBindings) { status = problem; return }
-        shortcutPreferences.set(shortcut, for: command, screenshotBindings: screenshotBindings)
+        if let problem = shortcutPreferences.problem(for: shortcut, replacing: command) { status = problem; return }
+        shortcutPreferences.set(shortcut, for: command)
     }
     func setToolsActive(_ enabled: Bool) {
         toolsActive = enabled
@@ -334,7 +333,7 @@ private struct TilingDeskKey: Hashable {
     private func updateShortcuts() {
         guard monitoring else { return }
         guard !capturingSetup && toolsActive && preferences.keyboardEnabled && shortcutPreferences.enabled && !recordingShortcut else { shortcuts.stop(); return }
-        let unavailable = shortcuts.start(bindings: shortcutPreferences.bindings, screenshotBindings: screenshotBindings) { [weak self] in self?.perform($0) }
+        let unavailable = shortcuts.start(bindings: shortcutPreferences.bindings) { [weak self] in self?.perform($0) }
         if !unavailable.isEmpty { status = "Some shortcuts are in use: " + unavailable.joined(separator: ", ") }
     }
     func setShortcutRecording(_ recording: Bool) { recordingShortcut = recording; updateShortcuts() }
@@ -1006,7 +1005,6 @@ extension TilingController {
         if monitoring { TilingMinimumCache.save(arranger.learnedMinimums, to: defaults) }
         publishLearnedSizes(); status = "Size limits forgotten. Choose Retile to learn them again."
     }
-    func setScreenshotBindings(_ bindings: [ScreenshotBinding]) { screenshotBindings = bindings; updateShortcuts() }
 
     private func installObservers() {
         removeObservers()

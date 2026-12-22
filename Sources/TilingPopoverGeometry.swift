@@ -18,6 +18,12 @@ enum TilingPopoverGeometry {
         }
     }
 
+    /// Centred under the icon, moved only as far as the display's edges require.
+    static func origin(size: CGSize, below anchor: CGRect, in visibleFrame: CGRect) -> CGPoint {
+        let low = visibleFrame.minX + screenMargin, high = max(low, visibleFrame.maxX - screenMargin - size.width)
+        return CGPoint(x: min(high, max(low, anchor.midX - size.width / 2)), y: min(anchor.minY, visibleFrame.maxY) - 6 - size.height)
+    }
+
     static func contentSize(fitting desired: CGSize, below anchor: CGRect, in visibleFrame: CGRect) -> CGSize {
         let visibleTop = visibleFrame.origin.y + visibleFrame.size.height
         guard visibleFrame.size.width.isFinite, visibleFrame.size.height.isFinite,

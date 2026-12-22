@@ -5,79 +5,16 @@ import AppKit
 // a same-named State macro, but does not ship its SwiftUIMacros compiler plugin.
 typealias ViewState<Value> = SwiftUI.State<Value>
 
-enum LayoutPageMode: String, CaseIterable {
-    case tiling = "Tiling", setups = "Setups"
-}
-
 enum ToolPage: String, CaseIterable, Identifiable {
-    case mouse = "Mouse buttons", scrolling = "Scrolling", spaces = "Spaces", layouts = "Window layouts", screenshots = "Screenshots", general = "General"
+    case windows = "Windows", setups = "Setups", mouse = "Mouse", general = "General"
     var id: String { rawValue }
-    var icon: String { switch self { case .mouse: "computermouse"; case .scrolling: "arrow.up.and.down"; case .spaces: "rectangle.2.swap"; case .layouts: "rectangle.split.3x1"; case .screenshots: "viewfinder"; case .general: "slider.horizontal.3" } }
-    var caption: String {
-        switch self {
-        case .mouse: "Your mouse. Your shortcuts."
-        case .scrolling: "Find the feel that keeps you in flow."
-        case .spaces: "Another Space. No waiting around."
-        case .layouts: "A place for everything you’re working on."
-        case .screenshots: "Capture it. Put it where you need it."
-        case .general: "A quiet companion for your Mac."
-        }
-    }
-}
-
-enum Design {
-    static let accent = Color(red: 0.18, green: 0.53, blue: 0.51)
-    static let canvas = Color(nsColor: .windowBackgroundColor)
-    static let surface = Color(nsColor: .controlBackgroundColor)
-    static let line = Color.primary.opacity(0.09)
-    static let radius: CGFloat = 13
-}
-
-struct QuietButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 13).padding(.vertical, 8)
-            .background(Design.surface.opacity(configuration.isPressed ? 0.65 : 1), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Design.line))
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-    }
-}
-
-struct Card<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) { content }
-            .background(Design.surface, in: RoundedRectangle(cornerRadius: Design.radius))
-            .overlay(RoundedRectangle(cornerRadius: Design.radius).strokeBorder(Design.line))
-    }
-}
-
-struct SettingRow<Trailing: View>: View {
-    var title: String
-    var note: String
-    @ViewBuilder var trailing: Trailing
-    var body: some View {
-        HStack(spacing: 20) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.system(size: 13, weight: .medium))
-                if !note.isEmpty { Text(note).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-            }
-            Spacer(minLength: 12)
-            trailing
-        }.padding(18)
-    }
-}
-
-struct SectionCaption: View {
-    let text: String
-    var body: some View { Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1.1).foregroundStyle(.secondary).padding(.top, 7) }
+    var icon: String { switch self { case .windows: "rectangle.split.2x1"; case .setups: "display"; case .mouse: "computermouse"; case .general: "slider.horizontal.3" } }
 }
 
 struct RootView: View {
     @Bindable var model: AppModel
-    @ViewState private var page: ToolPage = .mouse
-    init(model: AppModel, initialPage: ToolPage = .mouse) {
+    @ViewState private var page: ToolPage
+    init(model: AppModel, initialPage: ToolPage = .windows) {
         self.model = model
         _page = ViewState(wrappedValue: initialPage)
     }
@@ -85,304 +22,223 @@ struct RootView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Rectangle().fill(Design.line).frame(width: 1)
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("YOUR EVERYDAY TOOLKIT").font(.system(size: 10, weight: .semibold)).tracking(1.4).foregroundStyle(.secondary)
+            Rectangle().fill(Design.edge).frame(width: 1)
+            VStack(spacing: 0) {
+                // The controls sit below the title bar, which keeps its own clicks.
+                HStack(spacing: 12) {
+                    Text(page.rawValue).font(.system(size: 14, weight: .semibold)).foregroundStyle(Design.text).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    HStack(spacing: 6) {
-                        Circle().fill(model.active ? Color.green : Color.secondary).frame(width: 6, height: 6)
-                        Text(model.active ? "Active" : "Paused").font(.system(size: 11, weight: .medium))
+                    if page == .windows {
+                        Toggle(isOn: Binding(get: { model.tiling.preferences.enabled }, set: { model.tiling.setEnabled($0) })) {
+                            Text("Automatic tiling").font(.system(size: 13)).foregroundStyle(Design.muted)
+                        }.toggleStyle(WispToggleStyle())
                     }
-                }.padding(.horizontal, 32).padding(.top, 22).padding(.bottom, 23)
+                }.padding(.horizontal, 24).padding(.top, 22).frame(height: 62)
+                Rectangle().fill(Design.edge).frame(height: 1)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(page.rawValue).font(.system(size: 29, weight: .semibold)).tracking(-0.7)
-                            Text(page.caption).font(.system(size: 13)).foregroundStyle(.secondary)
-                        }.padding(.bottom, 3)
+                    VStack(alignment: .leading, spacing: 20) {
+                        if !model.trusted { accessNeeded } else if !model.conflicts.isEmpty { conflict }
                         switch page {
-                        case .mouse: mousePage
-                        case .scrolling: scrollingPage
-                        case .spaces: spacesPage
-                        case .layouts: LayoutEditor(model: model)
-                        case .screenshots: ScreenshotSettings(model: model)
-                        case .general: generalPage
+                        case .windows: TilingSettingsView(model: model)
+                        case .setups: TilingSetupsView(controller: model.tiling)
+                        case .mouse: MouseSettings(model: model)
+                        case .general: GeneralSettings(model: model)
                         }
-                    }.frame(maxWidth: 780, alignment: .leading).padding(.horizontal, 32).padding(.bottom, 32)
-                    .frame(maxWidth: .infinity)
+                    }.frame(maxWidth: 720, alignment: .leading).padding(.horizontal, 40).padding(.vertical, 22).frame(maxWidth: .infinity)
                 }
-                if page == .layouts { TilingActions(model: model) }
-                Rectangle().fill(Design.line).frame(height: 1)
-                HStack(spacing: 7) {
-                    Image(systemName: model.active ? "checkmark.circle" : "pause.circle").foregroundStyle(.secondary)
-                    Text(model.message).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
-                    Spacer(minLength: 0)
-                }.padding(.horizontal, 32).padding(.vertical, 13)
             }
-        }.background(Design.canvas).tint(Design.accent).frame(minWidth: 930, minHeight: 720)
+        }
+        .background(Design.canvas).foregroundStyle(Design.text).tint(Design.accent)
+        .ignoresSafeArea().frame(minWidth: 760, minHeight: 520)
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSImage(named: NSImage.applicationIconName) ?? NSImage()).resizable().frame(width: 31, height: 31).clipShape(RoundedRectangle(cornerRadius: 7))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("DeskWisp").font(.system(size: 16, weight: .semibold)).tracking(-0.3)
-                    Text("A little more capable.").font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-            }.padding(.horizontal, 22).padding(.top, 28).padding(.bottom, 33)
-            Text("TOOLS").font(.system(size: 10, weight: .semibold)).tracking(1).foregroundStyle(.secondary).padding(.horizontal, 23).padding(.bottom, 10)
-            ForEach(ToolPage.allCases.filter { $0 != .general }) { item in
-                navigation(item)
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(ToolPage.allCases) { item in
+                Button { page = item } label: {
+                    HStack(spacing: 11) {
+                        Image(systemName: item.icon).font(.system(size: 13)).frame(width: 18)
+                        Text(item.rawValue).font(.system(size: 13.5))
+                    }.foregroundStyle(page == item ? Design.text : Design.muted)
+                }.buttonStyle(RowButtonStyle(selected: page == item, height: 33)).accessibilityAddTraits(page == item ? .isSelected : [])
             }
             Spacer()
-            navigation(.general)
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 7) {
-                    Image(systemName: "leaf").font(.system(size: 11))
-                    Text("Local. Lightweight. Yours.").font(.system(size: 10))
-                }.foregroundStyle(.secondary)
-                Button { model.toggleActive() } label: {
-                    HStack { Image(systemName: model.active ? "pause.fill" : "play.fill"); Text(model.active ? "Pause tools" : "Start tools"); Spacer() }
-                        .font(.system(size: 12, weight: .medium))
-                }.buttonStyle(QuietButtonStyle())
-            }.padding(18).padding(.top, 9)
-        }.frame(width: 208).background(.primary.opacity(0.022))
-    }
-    private func navigation(_ item: ToolPage) -> some View {
-        Button { page = item } label: {
-            HStack(spacing: 11) {
-                Image(systemName: item.icon).font(.system(size: 14)).frame(width: 20)
-                Text(item.rawValue).font(.system(size: 12, weight: page == item ? .medium : .regular))
+            HStack(spacing: 9) {
+                Circle().fill(model.active ? Design.good : Design.dim).frame(width: 6, height: 6)
+                Text(model.active ? "Active" : "Paused").font(.system(size: 12.5)).foregroundStyle(Design.muted)
                 Spacer()
-            }.foregroundStyle(page == item ? Color.primary : Color.secondary)
-                .padding(.horizontal, 12).padding(.vertical, 11)
-                .background(page == item ? Design.surface : .clear, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(page == item ? Design.line : .clear))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).padding(.horizontal, 10).padding(.bottom, 3)
-        .accessibilityAddTraits(page == item ? .isSelected : [])
+                Button { model.toggleActive() } label: { Image(systemName: model.active ? "pause" : "play.fill").font(.system(size: 12)).foregroundStyle(Design.muted).frame(width: 26, height: 26).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).help(model.active ? "Pause everything" : "Start tools").accessibilityLabel(model.active ? "Pause everything" : "Start tools")
+            }.padding(.leading, 11).padding(.trailing, 4)
+        }.padding(.horizontal, 10).padding(.top, 56).padding(.bottom, 12).frame(width: 188)
     }
 
-    private var setupNote: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "info.circle").foregroundStyle(Design.accent).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 5) {
-                Text("One mouse, one controller").font(.system(size: 12, weight: .semibold))
-                Text("Turn off Mac Mouse Fix and quit SpaceSnap Next and the original SpaceSnap before starting these tools. Your existing settings stay saved.")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    private var accessNeeded: some View {
+        SettingsGroup {
+            SettingRow(title: "Device Control is off", note: "Your mouse and windows work as normal until it is on.") {
+                Button("Set up access") { model.openPrivacy() }.buttonStyle(FilledButtonStyle())
             }
-            Spacer(minLength: 0)
-        }.padding(16).background(Design.accent.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+        }
     }
-
-    private var mousePage: some View {
-        VStack(alignment: .leading, spacing: 19) {
-            Card {
-                SettingRow(title: "Mouse controls", note: "Make the buttons you already use do more.") {
-                    Toggle("Mouse controls", isOn: $model.preferences.mouseEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }
+    private var conflict: some View {
+        SettingsGroup {
+            SettingRow(title: "Paused for \(model.conflicts.joined(separator: " and "))", note: "Two apps can’t control one mouse. DeskWisp resumes when it quits.") {
+                StatusLabel("Needs you", .warning)
             }
-            HStack { SectionCaption(text: "Your shortcuts"); Spacer(); Button("Restore defaults") { model.preferences.bindings = MouseBinding.defaults }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(.secondary) }
-            Card {
+        }
+    }
+}
+
+// MARK: Mouse
+
+struct MouseSettings: View {
+    @Bindable var model: AppModel
+    private enum Feel: Hashable { case native, preset(ScrollFeel), custom }
+    private enum Reverse: String, Hashable { case off = "Off", vertical = "Vertical", horizontal = "Horizontal", both = "Both" }
+
+    var body: some View {
+        SettingsSection("Buttons") {
+            SettingsGroup {
+                SettingRow(title: "Use mouse buttons") { Switch("Use mouse buttons", isOn: $model.preferences.mouseEnabled) }
                 ForEach(Array(model.preferences.bindings.enumerated()), id: \.element.id) { index, binding in
-                    HStack(spacing: 14) {
-                        Image(systemName: binding.button == 3 ? "computermouse" : "computermouse.fill").foregroundStyle(.secondary).frame(width: 24)
-                        Text(binding.label).font(.system(size: 12, weight: .medium)).frame(width: 154, alignment: .leading)
-                        Image(systemName: "arrow.right").font(.system(size: 10)).foregroundStyle(.tertiary)
-                        Spacer(minLength: 8)
-                        Picker(binding.label, selection: $model.preferences.bindings[index].action) {
-                            ForEach(MouseAction.allCases) { action in Label(action.title, systemImage: action.symbol).tag(action) }
-                        }.labelsHidden().frame(width: 194)
-                    }.padding(.horizontal, 18).padding(.vertical, 15)
-                    if index != model.preferences.bindings.count - 1 { Divider().padding(.leading, 56) }
+                    SettingRow(title: binding.label, symbol: "computermouse") {
+                        if binding.action == .back || binding.action == .forward {
+                            Text("Browsers and Finder").font(.system(size: 12)).foregroundStyle(Design.muted)
+                        }
+                        SelectMenu(title: binding.label, options: MouseAction.allCases.map { .init(value: $0, name: $0.title, symbol: $0.symbol) },
+                                   selection: $model.preferences.bindings[index].action, width: 164)
+                    }.disabled(!model.preferences.mouseEnabled)
                 }
-            }.disabled(!model.preferences.mouseEnabled)
-            Text("Actions happen on press. Back and Forward work in browsers, Finder and similar apps; other apps get the normal button.").fixedSize(horizontal: false, vertical: true).font(.system(size: 11)).foregroundStyle(.secondary)
-            if !model.conflicts.isEmpty { setupNote }
-            if !model.trusted { accessCard }
+            }
+            HStack(alignment: .firstTextBaseline) {
+                FootNote("Back and Forward are sent only where they mean that. Other apps get the real button.")
+                Spacer(minLength: 12)
+                if model.preferences.bindings != MouseBinding.defaults {
+                    Button("Restore defaults") { model.preferences.bindings = MouseBinding.defaults }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Design.muted)
+                }
+            }
+        }
+        SettingsSection("Scroll wheel") {
+            SettingsGroup {
+                SettingRow(title: "Feel") { Segments("Feel", options: feelOptions, selection: feel) }
+                SettingRow(title: "Speed") { slider("Speed", value: scroll(\.scrollSpeed), in: 0.25...3, text: String(format: "%.2g×", model.preferences.scrollSpeed)) }
+                SettingRow(title: "Glide") {
+                    slider("Glide", value: scroll(\.smoothness), in: 0.025...0.12, text: model.preferences.smoothness < 0.05 ? "Short" : (model.preferences.smoothness < 0.085 ? "Medium" : "Long"))
+                }.disabled(feel.wrappedValue == .native)
+                SettingRow(title: "Reverse direction") {
+                    Segments("Reverse direction", options: [Reverse.off, .vertical, .horizontal, .both].map { ($0, $0.rawValue) }, selection: reverse)
+                }
+            }
+            FootNote("Trackpads keep native scrolling. Click or type to stop a glide.")
+        }
+        SettingsSection("Spaces") {
+            SettingsGroup {
+                SettingRow(title: "Instant switching", note: "On the display under your pointer.") {
+                    if model.preferences.spacesEnabled && model.active { StatusLabel(model.spacesResting ? "Resting" : "Working", model.spacesResting ? .warning : .good) }
+                    Switch("Instant switching", isOn: $model.preferences.spacesEnabled)
+                }
+                SettingRow(title: "Include keyboard shortcuts", note: "Your macOS Space shortcuts switch the same way.") {
+                    Switch("Include keyboard shortcuts", isOn: $model.preferences.keyboardSpaces)
+                }.disabled(!model.preferences.spacesEnabled)
+            }
         }
     }
 
-    private var scrollingPage: some View {
-        VStack(alignment: .leading, spacing: 19) {
-            Card {
-                SettingRow(title: "Mouse scrolling", note: "Tune the scroll wheel independently of your trackpad.") {
-                    Toggle("Mouse scrolling", isOn: $model.preferences.scrollEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }
-                Divider().padding(.horizontal, 18)
-                SettingRow(title: "Smooth scrolling", note: "A quick response with a soft finish.") {
-                    Toggle("Smooth scrolling", isOn: $model.preferences.smoothScroll).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }
-            }
-            HStack {
-                SectionCaption(text: "Feel")
-                Spacer()
-                Button("Reset to recommended") { model.preferences.useScrollPreset(.smooth) }.buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Design.accent)
-            }
-            HStack(spacing: 10) {
-                ForEach(ScrollFeel.allCases) { feel in
-                    Button { model.preferences.useScrollPreset(feel) } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(feel.rawValue).font(.system(size: 12, weight: .semibold))
-                            Text(feel == .smooth ? "Recommended" : (feel == .precise ? "Smaller movements" : "Cover more ground")).font(.system(size: 10)).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(13)
-                            .background(Design.surface, in: RoundedRectangle(cornerRadius: 9))
-                            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(model.preferences.scrollSpeed == feel.speed && model.preferences.smoothness == feel.response ? Design.accent : Design.line))
-                    }.buttonStyle(.plain)
-                }
-            }
-            Card {
-                sliderRow("Scroll speed", value: $model.preferences.scrollSpeed, range: 0.25...3, trailing: String(format: "%.2g×", model.preferences.scrollSpeed), low: "Slower", high: "Faster")
-                Divider().padding(.horizontal, 18)
-                sliderRow("Glide", value: $model.preferences.smoothness, range: 0.025...0.12, trailing: model.preferences.smoothness < 0.05 ? "Short" : "Flowing", low: "Short", high: "Long").disabled(!model.preferences.smoothScroll)
-            }.disabled(!model.preferences.scrollEnabled)
-            SectionCaption(text: "Direction")
-            Card {
-                SettingRow(title: "Reverse vertical", note: "Flip the wheel’s up and down direction.") { Toggle("Reverse vertical", isOn: $model.preferences.reverseVertical).labelsHidden().toggleStyle(.switch).controlSize(.small) }
-                Divider().padding(.horizontal, 18)
-                SettingRow(title: "Reverse horizontal", note: "Flip left and right scrolling.") { Toggle("Reverse horizontal", isOn: $model.preferences.reverseHorizontal).labelsHidden().toggleStyle(.switch).controlSize(.small) }
-            }.disabled(!model.preferences.scrollEnabled)
-            Text("Tuned for notched mouse wheels. Slow turns stay precise; faster turns travel farther. Click or type to stop the glide. Trackpads keep native scrolling.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
+    private var feelOptions: [(value: Feel, name: String)] {
+        [(.native, "Native")] + ScrollFeel.allCases.map { (.preset($0), $0.rawValue) }
     }
-    private func sliderRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, trailing: String, low: String, high: String) -> some View {
-        VStack(spacing: 12) {
-            HStack { Text(title).font(.system(size: 13, weight: .medium)); Spacer(); Text(trailing).font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundStyle(.secondary) }
-            Slider(value: value, in: range).accessibilityLabel(title)
-            HStack { Text(low); Spacer(); Text(high) }.font(.system(size: 10)).foregroundStyle(.secondary)
-        }.padding(18)
-    }
-
-    private var spacesPage: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Label("Switches the display under your pointer", systemImage: "display")
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-            Card {
-                SettingRow(title: "Instant Spaces", note: "Switch quickly, then click and type right away.") { Toggle("Instant Spaces", isOn: $model.preferences.spacesEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small) }
-                Divider().padding(.horizontal, 18)
-                SettingRow(title: "Include keyboard shortcuts", note: "Use the same fast switch for your macOS Space shortcuts.") { Toggle("Include keyboard shortcuts", isOn: $model.preferences.keyboardSpaces).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+    private var feel: Binding<Feel> {
+        Binding(get: {
+            let value = model.preferences
+            guard value.scrollEnabled, value.smoothScroll else { return .native }
+            return ScrollFeel.allCases.first { $0.speed == value.scrollSpeed && $0.response == value.smoothness }.map(Feel.preset) ?? .custom
+        }, set: { choice in
+            switch choice {
+            case .native: model.preferences.scrollEnabled = true; model.preferences.smoothScroll = false; model.preferences.scrollSpeed = 1
+            case .preset(let preset): model.preferences.useScrollPreset(preset)
+            case .custom: break
             }
-            HStack {
-                Button { _ = model.input.perform(.previousSpace) } label: { Label("Previous Space", systemImage: "arrow.left") }
-                Button { _ = model.input.perform(.nextSpace) } label: { Label("Next Space", systemImage: "arrow.right") }
-            }.buttonStyle(QuietButtonStyle()).disabled(!model.active)
-            Text(model.lastAction).font(.system(size: 11)).foregroundStyle(.secondary)
-            Text("Targets the display under your pointer. Built for macOS 27; system updates may require a compatibility update.").font(.system(size: 11)).foregroundStyle(.secondary)
-        }
+        })
     }
-    private var accessCard: some View {
-        Card {
-            SettingRow(title: "Allow control of your Mac", note: "DeskWisp opens the right page and shows you what to do.") {
-                Button("Set up access") { model.openPrivacy() }.buttonStyle(QuietButtonStyle())
-            }
-        }
+    /// Changing any detail turns wheel handling on, so the control always acts.
+    private func scroll(_ key: WritableKeyPath<Preferences, Double>) -> Binding<Double> {
+        Binding(get: { model.preferences[keyPath: key] }, set: { var value = model.preferences; value[keyPath: key] = $0; enableScroll(&value); model.preferences = value })
     }
-    private var generalPage: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Card {
-                SettingRow(title: "Device Control access", note: model.trusted ? "Ready for mouse controls and window layouts." : "Needed for your mouse, Spaces and window layouts.") { Button(model.trusted ? "Open Device Control" : "Set up access") { model.openPrivacy() }.buttonStyle(QuietButtonStyle()) }
-                Divider().padding(.horizontal, 18)
-                SettingRow(title: "Input controller", note: model.conflicts.isEmpty ? "No competing controller detected." : "Running: " + model.conflicts.joined(separator: ", ")) { Image(systemName: model.conflicts.isEmpty ? "checkmark.circle" : "pause.circle").foregroundStyle(.secondary) }
-            }
-            setupNote
-            SectionCaption(text: "Made to stay out of your way")
-            Text("Settings live on this Mac. No account, analytics, or cloud service. Close this window and your tools remain in the menu bar.").font(.system(size: 13)).foregroundStyle(.secondary).lineSpacing(4)
-            Text("DeskWisp · Development preview \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.6.2")")
-                .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(4)
+    private func enableScroll(_ value: inout Preferences) {
+        if !value.scrollEnabled { value.scrollEnabled = true; value.smoothScroll = false }
+    }
+    private var reverse: Binding<Reverse> {
+        Binding(get: {
+            switch (model.preferences.reverseVertical, model.preferences.reverseHorizontal) { case (false, false): .off; case (true, false): .vertical; case (false, true): .horizontal; case (true, true): .both }
+        }, set: { choice in
+            var value = model.preferences
+            value.reverseVertical = choice == .vertical || choice == .both
+            value.reverseHorizontal = choice == .horizontal || choice == .both
+            enableScroll(&value)
+            model.preferences = value
+        })
+    }
+    private func slider(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>, text: String) -> some View {
+        HStack(spacing: 12) {
+            Text(text).font(.system(size: 12.5)).monospacedDigit().foregroundStyle(Design.muted)
+            Slider(value: value, in: range).controlSize(.small).frame(width: 170).accessibilityLabel(title).accessibilityValue(text)
         }
     }
 }
 
-struct ScreenshotSettings: View {
-    @Bindable var model: AppModel
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Card {
-                SettingRow(title: "Manage screenshot shortcuts", note: "Separate destinations for each capture. Works while tools are active.") {
-                    Toggle("Manage screenshot shortcuts", isOn: Binding(get: { model.screenshotPreferences.enabled }, set: { model.setScreenshotControls($0) }))
-                        .labelsHidden().toggleStyle(.switch).controlSize(.small)
-                }
-            }
-            ForEach(model.screenshotPreferences.bindings) { binding in
-                Card {
-                    SettingRow(title: binding.kind.title, note: captureNote(for: binding)) {
-                        Picker("\(binding.kind.title) destination", selection: Binding(get: { binding.output }, set: {
-                            var updated = binding; updated.output = $0; model.editScreenshotBinding(updated)
-                        })) {
-                            ForEach(binding.kind.outputs) { Text($0.title).tag($0) }
-                        }.labelsHidden().frame(width: binding.kind == .region ? 218 : 172)
-                    }
-                    Divider().padding(.horizontal, 18)
-                    HStack(spacing: 8) {
-                        Text("Shortcut").font(.system(size: 12)).foregroundStyle(.secondary)
-                        Spacer()
-                        Picker("\(binding.kind.title) modifiers", selection: Binding(get: { binding.shortcut.modifiers }, set: {
-                            var updated = binding; updated.shortcut.modifiers = $0; model.editScreenshotBinding(updated)
-                        })) {
-                            ForEach(ScreenshotModifiers.allCases) { Text($0.title).tag($0) }
-                        }.labelsHidden().frame(width: 105)
-                        Picker("\(binding.kind.title) key", selection: Binding(get: { binding.shortcut.digit }, set: {
-                            var updated = binding; updated.shortcut.digit = $0; model.editScreenshotBinding(updated)
-                        })) {
-                            ForEach(0...9, id: \.self) { Text(String($0)).tag($0) }
-                        }.labelsHidden().frame(width: 60)
-                    }.padding(.horizontal, 18).padding(.vertical, 12)
-                }
-            }
-            Label("To capture a window, use the region shortcut, then press Space. Escape cancels.", systemImage: "macwindow")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if model.screenshotPreferences.enabled && model.screenshotPreferences.bindings.contains(where: { $0.output == .file }) && !model.screenshotFilePreviewsReady {
-                Card {
-                    SettingRow(title: "macOS screenshot settings changed", note: "File captures need files and thumbnails enabled. Clipboard captures still go straight to paste.") {
-                        Button("Repair file previews") { model.setScreenshotControls(true) }.buttonStyle(QuietButtonStyle())
-                    }
-                }
-            }
-            HStack {
-                Button("Use recommended setup") { model.recommendedScreenshots() }
-                Button("Use macOS defaults") { model.useMacScreenshotDefaults() }
-            }.buttonStyle(QuietButtonStyle())
-            Text(model.screenshotMessage).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel("Screenshot status: \(model.screenshotMessage)")
-            Divider()
-            Text("Files go to your screenshot folder. Pause or quit DeskWisp to use the macOS shortcuts. ⌘⇧5 opens the screenshot toolbar.")
-                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Restore settings from before DeskWisp") { model.restoreScreenshotSettings() }
-                .buttonStyle(.plain).foregroundStyle(Design.accent).font(.system(size: 12))
-                .disabled(!model.canRestoreScreenshotSettings)
-            if !model.active { Text("Start tools to use these screenshot shortcuts.").font(.system(size: 12, weight: .medium)) }
-        }
-    }
+// MARK: General
 
-    private func captureNote(for binding: ScreenshotBinding) -> String {
-        switch (binding.kind, binding.output) {
-        case (.region, .clipboard): "Ready to paste. No file or floating thumbnail."
-        case (.region, .file): "To copy and save, click the thumbnail, press ⌘C, then click Done."
-        case (.region, .clipboardAndFile): "Copies and saves the image. Click the DeskWisp thumbnail to edit the file in Preview."
-        case (.screen, .clipboard): "Copies the display under your pointer."
-        case (.screen, .file): "Captures the display under your pointer. Click the thumbnail to edit."
-        case (.screen, .clipboardAndFile): "Choose a destination for full-screen captures."
-        }
-    }
-}
-
-struct LayoutEditor: View {
+struct GeneralSettings: View {
     @Bindable var model: AppModel
+    var expandShortcuts = false
+    @ViewState private var showShortcuts = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Picker("Layout task", selection: $model.layoutMode) {
-                ForEach(LayoutPageMode.allCases, id: \.self) { choice in Text(choice.rawValue).tag(choice) }
-            }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 260)
-            switch model.layoutMode {
-            case .tiling:
-                TilingDisplaySelector(model: model)
-                TilingSettingsView(model: model)
-            case .setups:
-                TilingSetupsView(controller: model.tiling)
+        SettingsSection("Startup") {
+            SettingsGroup {
+                SettingRow(title: "Start at login", note: model.loginNote) {
+                    if model.loginNeedsApproval { Button("Open Login Items") { model.openLoginItems() }.buttonStyle(QuietButtonStyle()) }
+                    Switch("Start at login", isOn: Binding(get: { model.startsAtLogin }, set: { model.setStartsAtLogin($0) }))
+                }
             }
         }
+        SettingsSection("Health") {
+            SettingsGroup {
+                SettingRow(title: "Device Control") {
+                    if model.trusted { StatusLabel("Allowed", .good) } else { Button("Set up access") { model.openPrivacy() }.buttonStyle(QuietButtonStyle()) }
+                }
+                SettingRow(title: "Mouse input", note: model.active ? "Resumes by itself if macOS interrupts it." : model.message) {
+                    StatusLabel(model.active ? "Working" : "Paused", model.active ? .good : .neutral)
+                }
+                SettingRow(title: "Instant Spaces", note: model.spacesResting ? "The normal macOS switch is used for a moment." : "") {
+                    if !model.preferences.spacesEnabled { StatusLabel("Off", .neutral) }
+                    else if !model.active { StatusLabel("Paused", .neutral) }
+                    else { StatusLabel(model.spacesResting ? "Resting" : "Working", model.spacesResting ? .warning : .good) }
+                }
+                SettingRow(title: "Other mouse apps") {
+                    StatusLabel(model.conflicts.isEmpty ? "None running" : model.conflicts.joined(separator: ", "), model.conflicts.isEmpty ? .neutral : .warning)
+                }
+            }
+        }
+        SettingsSection("Keyboard") {
+            SettingsGroup {
+                SettingRow(title: "Window shortcuts") {
+                    Switch("Window shortcuts", isOn: Binding(get: { model.tiling.preferences.keyboardEnabled }, set: { model.tiling.preferences.keyboardEnabled = $0 }))
+                }
+                ExpandingRow(title: "Edit shortcuts", value: "\(model.tiling.shortcutPreferences.bindings.filter { $0.shortcut != nil }.count) set", isExpanded: $showShortcuts) {
+                    TilingShortcutGuide(controller: model.tiling)
+                }
+            }
+        }
+        SettingsSection("Settings file") {
+            SettingsGroup {
+                SettingRow(title: "Back up or move to another Mac", note: model.settingsMessage) {
+                    Button("Export…") { model.exportSettings() }.buttonStyle(QuietButtonStyle())
+                    Button("Import…") { model.importSettings() }.buttonStyle(QuietButtonStyle())
+                }
+            }
+        }
+        FootNote("DeskWisp \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · Everything stays on this Mac.")
+            .onAppear { if expandShortcuts { showShortcuts = true } }
     }
 }

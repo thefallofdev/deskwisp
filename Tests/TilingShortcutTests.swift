@@ -36,20 +36,6 @@ import Cocoa
     #expect(settings.bindings.first { $0.command == .focus }?.shortcut == nil)
 }
 
-@Test func tilingShortcutsLeaveCustomizedScreenshotsAvailable() {
-    let screenshot = ScreenshotBinding(kind: .region,
-                                       shortcut: .init(modifiers: .controlOption, digit: 0), output: .clipboard)
-    let reset = TilingShortcut(keyCode: 29, flags: [.control, .option])
-    let extraShift = TilingShortcut(keyCode: 29, flags: [.control, .option, .shift])
-    #expect(TilingShortcutPreferences.conflictsWithScreenshot(reset, bindings: [screenshot]))
-    #expect(!TilingShortcutPreferences.conflictsWithScreenshot(extraShift, bindings: [screenshot]))
-    var settings = TilingShortcutPreferences()
-    let conflictAccepted = settings.set(reset, for: .resetSize, screenshotBindings: [screenshot])
-    let distinctAccepted = settings.set(extraShift, for: .resetSize, screenshotBindings: [screenshot])
-    #expect(!conflictAccepted)
-    #expect(distinctAccepted)
-}
-
 @Test func tilingShortcutPersistenceRetainsOffAndDiscardsUnsafeBindings() throws {
     let domain = "DeskWisp.TilingShortcutTests.\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: domain))

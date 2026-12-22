@@ -7,6 +7,7 @@ import ApplicationServices
     private var pending: [(Bool, String?)] = []
     private var health = SpaceSwitchHealth()
     var busy: Bool { timer != nil }
+    var resting: Bool { !health.allows(at: ProcessInfo.processInfo.systemUptime) }
 
     @discardableResult func request(right: Bool) -> Bool {
         guard operatingSystemMajor() == 27, AXIsProcessTrusted(), health.allows(at: ProcessInfo.processInfo.systemUptime),

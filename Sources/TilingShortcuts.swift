@@ -155,49 +155,35 @@ struct TilingShortcutPreferences: Codable, Equatable {
     var bindings = TilingShortcutBinding.defaults
     static let key = "TilingShortcuts.v1"
 
-    func problem(for shortcut: TilingShortcut?, replacing command: TilingCommand,
-                 screenshotBindings: [ScreenshotBinding] = []) -> String? {
+    func problem(for shortcut: TilingShortcut?, replacing command: TilingCommand) -> String? {
         guard let shortcut else { return nil }
         if let problem = shortcut.problem { return problem }
         if let existing = bindings.first(where: { $0.command != command && $0.shortcut == shortcut }) {
             return "\(shortcut.title) already controls \(existing.command.title.lowercased())."
         }
-        if Self.conflictsWithScreenshot(shortcut, bindings: screenshotBindings) {
-            return "\(shortcut.title) already controls a DeskWisp screenshot. Choose different keys."
-        }
         return nil
     }
 
-    @discardableResult mutating func set(_ shortcut: TilingShortcut?, for command: TilingCommand,
-                                        screenshotBindings: [ScreenshotBinding] = []) -> Bool {
-        guard problem(for: shortcut, replacing: command, screenshotBindings: screenshotBindings) == nil,
+    @discardableResult mutating func set(_ shortcut: TilingShortcut?, for command: TilingCommand) -> Bool {
+        guard problem(for: shortcut, replacing: command) == nil,
               let index = bindings.firstIndex(where: { $0.command == command }) else { return false }
         bindings[index].shortcut = shortcut
         return true
     }
 
-    static func conflictsWithScreenshot(_ shortcut: TilingShortcut, bindings: [ScreenshotBinding]) -> Bool {
-        bindings.contains { binding in
-            guard binding.shortcut.isValid, binding.shortcut.code == Int64(shortcut.keyCode) else { return false }
-            let flags = binding.shortcut.modifiers.flags
-            var modifiers: UInt32 = 0
-            if flags.contains(.maskCommand) { modifiers |= UInt32(cmdKey) }
-            if flags.contains(.maskShift) { modifiers |= UInt32(shiftKey) }
-            if flags.contains(.maskAlternate) { modifiers |= UInt32(optionKey) }
-            if flags.contains(.maskControl) { modifiers |= UInt32(controlKey) }
-            return modifiers == shortcut.modifiers
-        }
-    }
-
     static func load(from defaults: UserDefaults = .standard) -> Self {
         guard let data = defaults.data(forKey: key), let saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        return saved.sanitized
+    }
+
+    var sanitized: Self {
         var result = Self()
-        result.enabled = saved.enabled
+        result.enabled = enabled
         // Corrupt or older files cannot duplicate registrations or erase new commands.
         var used: Set<TilingShortcut> = []
         result.bindings = TilingShortcutBinding.defaults.map { original in
             var binding = original
-            if let entry = saved.bindings.first(where: { $0.command == original.command }) { binding.shortcut = entry.shortcut }
+            if let entry = bindings.first(where: { $0.command == original.command }) { binding.shortcut = entry.shortcut }
             if let shortcut = binding.shortcut {
                 if !shortcut.isValid || !used.insert(shortcut).inserted { binding.shortcut = nil }
             }
@@ -234,13 +220,12 @@ extension TilingShortcutPreferences {
     private var pressed: Set<UInt32> = []
     private var onCommand: ((TilingCommand) -> Void)?
     private var currentBindings: [TilingShortcutBinding] = []
-    private var currentScreenshotBindings: [ScreenshotBinding] = []
     private var currentProblems: [String] = []
     private let signature: OSType = 0x4457544C // DWTL
 
-    @discardableResult func start(bindings: [TilingShortcutBinding], screenshotBindings: [ScreenshotBinding] = [],
+    @discardableResult func start(bindings: [TilingShortcutBinding],
                                  onCommand: @escaping (TilingCommand) -> Void) -> [String] {
-        if handler != nil, currentBindings == bindings, currentScreenshotBindings == screenshotBindings {
+        if handler != nil, currentBindings == bindings {
             self.onCommand = onCommand
             return currentProblems
         }
@@ -270,8 +255,7 @@ extension TilingShortcutPreferences {
         let systemShortcuts = enabledSystemShortcuts()
         for (index, binding) in bindings.enumerated() {
             guard let shortcut = binding.shortcut else { continue }
-            guard shortcut.isValid, seen.insert(shortcut).inserted,
-                  !TilingShortcutPreferences.conflictsWithScreenshot(shortcut, bindings: screenshotBindings) else {
+            guard shortcut.isValid, seen.insert(shortcut).inserted else {
                 problems.append("\(binding.command.title): choose a different shortcut.")
                 continue
             }
@@ -292,7 +276,6 @@ extension TilingShortcutPreferences {
             }
         }
         currentBindings = bindings
-        currentScreenshotBindings = screenshotBindings
         currentProblems = problems
         return problems
     }
@@ -318,7 +301,6 @@ extension TilingShortcutPreferences {
         pressed.removeAll()
         onCommand = nil
         currentBindings.removeAll()
-        currentScreenshotBindings.removeAll()
         currentProblems.removeAll()
     }
 }

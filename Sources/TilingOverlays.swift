@@ -61,23 +61,23 @@ private struct TilingSwitcherView: View {
     @Bindable var state: TilingSwitcherModel
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack { Text("Your windows").font(.system(size: 20, weight: .semibold)); Spacer(); Text("Release ⌥ to switch · Esc to cancel").font(.system(size: 11)).foregroundStyle(.secondary) }
+            HStack { Text("Your windows").font(.system(size: 15, weight: .semibold)); Spacer(); Text("Release ⌥ to switch · Esc to cancel").font(.system(size: 12)).foregroundStyle(Design.muted) }
             ScrollView {
                 ForEach(DisplayChoice.current()) { display in
                     let windows = state.windows.filter { $0.displayID == display.id }
                     if !windows.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(display.name).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                            Text(display.name).font(.system(size: 12, weight: .medium)).foregroundStyle(Design.muted)
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 10) {
                                 ForEach(windows) { window in
                                     Button { state.select(window.id) } label: {
                                         VStack(spacing: 10) {
                                             Image(nsImage: NSWorkspace.shared.icon(forFile: window.path)).resizable().frame(width: 42, height: 42)
                                             Text(window.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                            Text(window.tile.map { "Tile \($0 + 1)" } ?? "Floating").font(.system(size: 10)).foregroundStyle(.secondary)
+                                            Text(window.tile.map { "Tile \($0 + 1)" } ?? "Floating").font(.system(size: 12)).foregroundStyle(Design.muted)
                                         }.frame(maxWidth: .infinity).padding(16)
-                                            .background(state.selected == window.id ? Design.accent.opacity(0.16) : Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
-                                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(state.selected == window.id ? Design.accent : .clear, lineWidth: 2))
+                                            .background(state.selected == window.id ? Design.selected : Design.field, in: RoundedRectangle(cornerRadius: 11))
+                                            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(state.selected == window.id ? Design.accent : Design.edge))
                                     }.buttonStyle(.plain)
                                 }
                             }
@@ -85,6 +85,7 @@ private struct TilingSwitcherView: View {
                     }
                 }
             }
-        }.padding(24).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        }.padding(24).foregroundStyle(Design.text).background(Design.canvas, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Design.line))
     }
 }

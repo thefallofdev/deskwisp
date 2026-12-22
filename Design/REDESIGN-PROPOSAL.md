@@ -105,8 +105,7 @@ App names and displays in the concepts are sample data.
 
 1. **Reliability (done in 0.7.4):** fixes 1–9 and stable signing. Moving input to its own thread waits for testing with a physical mouse.
 2. **Desks:** save continuously, restore on dock. Needs a real dock and undock test.
-3. **Removals:** the presentation extras and borders are done in 0.8.0. Screenshots (restoring macOS settings) and dead code remain.
-4. **Redesign:** guided permission setup is done in 0.9.0, in the new look. Remaining: panel, four pages, icon, start at login, Health, export and import.
+3. **Removals (done):** the presentation extras and borders in 0.8.0, Screenshots in 0.10.0.
+4. **Redesign (done in 0.10.0):** panel, pages, icon, start at login, Health, export and import. The Setups page becomes Desks with step 2.
 5. **New tools:** only those chosen.
 
-Approval also means updating `AGENTS.md`: it currently rules out automatic startup without a request and automatic Setup restore, and it describes guided capture, screenshot handling and the teal identity as things to keep.

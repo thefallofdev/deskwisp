@@ -1,5 +1,12 @@
 # DeskWisp validation
 
+## 0.10.0 (build 22): new interface
+
+- New black interface: menu-bar panel, Windows, Setups, Mouse and General. New app and menu-bar icons. Start at login, automatic resume, Health, settings export and import. Screenshots removed.
+- 161 of 161 tests pass. New coverage: the settings file, retiring the screenshot settings, and keeping the panel on its display. Tests for the removed screenshot code are gone.
+- Every page, the panel and the setup screens were inspected as native exports, including compact, access-needed and short-display states. The real settings window and panel were also opened on macOS 27.0 without Device Control; Escape closed the panel.
+- Icon rendering was checked at 16 to 256 points as macOS draws it.
+- Not live-tested: starting at login, closing the panel with an outside click, restoring real macOS capture settings, and every tool that needs Device Control or a physical mouse. The scroll, Space and tiling engines are unchanged; the screenshot branch was removed from the input tap.
 
 ## 0.9.0 (build 21): guided permission setup
 
@@ -8,6 +15,8 @@
 - The setup screens were inspected as native exports from `Tools/capture-setup.sh`.
 - The installer falls back to `~/Applications` for accounts that cannot write to `/Applications`. A fresh install and an update, including quitting and reopening the app, were run against a locked folder on this Mac. Granting Device Control from a non-administrator account is untested.
 - Not live-tested: dropping DeskWisp into the list, the switch and password prompt, clearing an old entry, noticing the grant, and tools starting after it. These need a person at the Mac.
+- Update, 22 December 2026: the owner completed the drag on a second Mac; access was granted and the tools started.
+
 ## 0.8.0 — fewer extras, one-command install, 22 December 2026
 
 - Removed No peek, Clean Space, the hover bar, activate on hover, all window borders and styling, and the reserved screen edge. Pointer movement is no longer monitored.

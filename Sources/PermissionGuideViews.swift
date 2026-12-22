@@ -2,32 +2,8 @@ import AppKit
 import SwiftUI
 
 enum SetupStyle {
-    static let text = Color(red: 0.93, green: 0.93, blue: 0.945)
-    static let muted = Color(red: 0.647, green: 0.647, blue: 0.682)
-    static let accent = Color(red: 0.87, green: 0.87, blue: 0.894)
-    static let onAccent = Color(red: 0.067, green: 0.082, blue: 0.11)
-    static let raised = Color(red: 0.067, green: 0.067, blue: 0.075)
-    static let line = Color.white.opacity(0.16)
-    static let good = Color(red: 0.255, green: 0.714, blue: 0.573)
-    static let warning = Color(red: 0.937, green: 0.745, blue: 0.475)
     static let card = CGSize(width: 404, height: 104)
     static let window = CGSize(width: 440, height: 316)
-}
-
-struct SetupButtonStyle: ButtonStyle {
-    var filled = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 13, weight: filled ? .semibold : .medium))
-            .foregroundStyle(filled ? SetupStyle.onAccent : SetupStyle.muted)
-            .padding(.horizontal, 14).frame(height: 32)
-            .background(filled ? SetupStyle.accent : .clear, in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.8 : 1)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
 }
 
 /// The first and last step of setup. Everything between happens in System Settings.
@@ -44,19 +20,19 @@ struct SetupView: View {
                 .overlay(alignment: .bottomTrailing) {
                     if finished {
                         Image(systemName: problem == nil ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                            .font(.system(size: 19)).foregroundStyle(.black, problem == nil ? SetupStyle.good : SetupStyle.warning)
+                            .font(.system(size: 19)).foregroundStyle(.black, problem == nil ? Design.good : Design.warning)
                             .background(Circle().fill(.black).padding(-2)).offset(x: 5, y: 4)
                     }
                 }
             Text(title).font(.system(size: 19, weight: .semibold)).tracking(-0.3)
-                .foregroundStyle(SetupStyle.text).padding(.top, 18)
-            Text(detail).font(.system(size: 13)).foregroundStyle(SetupStyle.muted).lineSpacing(3)
+                .foregroundStyle(Design.text).padding(.top, 18)
+            Text(detail).font(.system(size: 13)).foregroundStyle(Design.muted).lineSpacing(3)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 340).padding(.top, 8)
             Spacer(minLength: 20)
             HStack(spacing: 6) {
-                Button(finished ? "Open settings" : "Not now", action: secondary).buttonStyle(SetupButtonStyle())
-                Button(primaryTitle, action: primary).buttonStyle(SetupButtonStyle(filled: true)).keyboardShortcut(.defaultAction)
+                Button(finished ? "Open settings" : "Not now", action: secondary).buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(Design.muted).padding(.horizontal, 12)
+                Button(primaryTitle, action: primary).buttonStyle(FilledButtonStyle()).keyboardShortcut(.defaultAction)
             }
         }
         .padding(.top, 44).padding(.bottom, 26)
@@ -95,8 +71,8 @@ struct PermissionCard: View {
         HStack(spacing: 14) {
             Image(nsImage: icon).resizable().frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 12))
                 .frame(width: 76, height: 76)
-                .background(SetupStyle.raised, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(SetupStyle.line, style: StrokeStyle(lineWidth: 1, dash: stage == .drag ? [4, 3] : [])))
+                .background(Design.raised, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Design.line, style: StrokeStyle(lineWidth: 1, dash: stage == .drag ? [4, 3] : [])))
                 .overlay { if stage != .allowed { AppDragSource(url: appURL, icon: icon, onDrag: onDrag) } }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("DeskWisp app. Drag it into the list in System Settings.")
@@ -104,10 +80,10 @@ struct PermissionCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(stage == .allowed ? SetupStyle.good : SetupStyle.muted)
-                    Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(SetupStyle.text)
+                        .foregroundStyle(stage == .allowed ? Design.good : Design.muted)
+                    Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Design.text)
                 }
-                Text(detail).font(.system(size: 12)).foregroundStyle(SetupStyle.muted)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Design.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -117,7 +93,7 @@ struct PermissionCard: View {
                     Button("Restart DeskWisp", action: onRestart)
                     Divider()
                     Button("Cancel setup", action: onCancel)
-                } label: { Image(systemName: "ellipsis").foregroundStyle(SetupStyle.muted) }
+                } label: { Image(systemName: "ellipsis").foregroundStyle(Design.muted) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 22)
                     .accessibilityLabel("More setup options")
             }
