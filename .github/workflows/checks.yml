@@ -1,0 +1,33 @@
+name: macOS checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-checks:
+    name: Core tests and app typecheck
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check build scripts
+        run: for script in *.sh Tools/*.sh; do zsh -n "$script" || exit 1; done
+      - name: Run core tests
+        run: ./test.sh
+      - name: Typecheck the native application
+        run: xcrun swiftc -typecheck Sources/*.swift Tests/SelfTests.swift -F /System/Library/PrivateFrameworks -framework SkyLight
+      - name: Typecheck the isolated showcase exporter
+        run: xcrun swiftc -typecheck -parse-as-library Sources/Interface.swift Sources/Preferences.swift Sources/ScreenshotPreferences.swift Sources/Layouts.swift Sources/LayoutRestoration.swift Sources/GestureCore.swift Sources/Tiling*.swift Tools/Showcase/*.swift -F /System/Library/PrivateFrameworks -framework SkyLight
